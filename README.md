@@ -89,24 +89,38 @@ The project is built as a monolithic backend API plus a separate frontend applic
 - Redis container
 - Frontend served via nginx
 
+### Testing
+
+- xUnit
+- Moq
+- FluentAssertions
+- Microsoft.NET.Test.Sdk
+- Coverlet collector
+
 ## Project Structure
 
 ```text
 ECommerceShop/
 ├── backend/
-│   └── src/
-│       └── App/
-│           ├── Controllers/
+│   ├── src/
+│   │   └── App/
+│   │       ├── Controllers/
+│   │       ├── Services/
+│   │       ├── Repositories/
+│   │       ├── Models/
+│   │       ├── DTOs/
+│   │       ├── Database/
+│   │       ├── Enum/
+│   │       ├── Validators/
+│   │       ├── Migrations/
+│   │       ├── Program.cs
+│   │       └── appsettings*.json
+│   └── test/
+│       └── App.Tests/
 │           ├── Services/
-│           ├── Repositories/
-│           ├── Models/
-│           ├── DTOs/
-│           ├── Database/
-│           ├── Enum/
-│           ├── Validators/
-│           ├── Migrations/
-│           ├── Program.cs
-│           └── appsettings*.json
+│           │   └── Helper/
+│           ├── App.Tests.csproj
+│           └── UnitTest1.cs
 ├── frontend/
 │   ├── src/
 │   ├── public/
@@ -354,6 +368,61 @@ This is implemented through `[Authorize]` and `[Authorize(Roles = "...")]` attri
 4. Manages product and category data
 5. Reviews payment and analytics information
 
+## Backend Tests
+
+The backend contains unit tests for the application services. Tests use Moq for dependencies, FluentAssertions for assertions, and xUnit for test discovery and execution.
+
+The current test project contains 181 passing tests (`dotnet test backend/test/App.Tests/App.Tests.csproj`).
+
+The test suite currently covers:
+
+- authentication and login;
+- users and role management;
+- categories;
+- seller profiles;
+- products and product images;
+- shopping carts;
+- orders and order status;
+- payments;
+- reviews;
+- notifications.
+
+Test fixtures and helper classes for creating domain objects are located in:
+
+```text
+backend/test/App.Tests/Services/
+backend/test/App.Tests/Services/Helper/
+```
+
+### Run all backend tests
+
+From the repository root:
+
+```bash
+dotnet test backend/test/App.Tests/App.Tests.csproj
+```
+
+Or from the test project directory:
+
+```bash
+cd backend/test/App.Tests
+dotnet test
+```
+
+### Run only service tests
+
+```bash
+dotnet test backend/test/App.Tests/App.Tests.csproj --filter "FullyQualifiedName~Service"
+```
+
+### Run tests with coverage
+
+```bash
+dotnet test backend/test/App.Tests/App.Tests.csproj --collect:"XPlat Code Coverage"
+```
+
+The test run uses the backend project as a project reference and does not require the Docker environment for mocked service tests.
+
 ## Security and Quality
 
 The project includes basic security measures:
@@ -434,6 +503,13 @@ cd backend/src/App
 dotnet restore
 dotnet build
 dotnet run
+```
+
+### Backend Tests
+
+```bash
+dotnet test backend/test/App.Tests/App.Tests.csproj
+dotnet test backend/test/App.Tests/App.Tests.csproj --collect:"XPlat Code Coverage"
 ```
 
 ### Frontend

@@ -18,7 +18,7 @@ public interface IBaseRepository<T> where T : BaseModel
 }
 
 
-public class BaseRepository<T>(AppDbContext context) : IBaseRepository<T> where T : BaseModel
+public abstract class BaseRepository<T>(AppDbContext context) : IBaseRepository<T> where T : BaseModel
 {
     private readonly DbSet<T> _dbSet = context.Set<T>();
 
