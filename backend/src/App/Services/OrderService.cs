@@ -7,17 +7,16 @@ using App.Enum;
 using Microsoft.EntityFrameworkCore;
 using App.Services.Caching;
 using App.State;
-using App.Controllers;
 
 namespace App.Services;
 
 
 public interface IOrderService
 {
-    Task<OrderResponseDto> CreateOrderAsync(Guid userId);
+    Task<OrderResponseDto> CreateOrderAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default);
     Task<OrderResponseDto> GetOrderByUserIdAsync(Guid userId, Guid orderId);
-    Task<bool> CancelOrderAsync(Guid userId, Guid orderId);
+    Task<bool> CancelOrderAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default);
     Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid userId, int limit = 50, int offset = 0);
     Task<bool> UpdateOrderStatusAsync(Guid orderId, UpdateOrderStatusDto orderStatusDto);
     Task<List<OrderResponseDto>> GetOrdersForAdminAsync(OrderStatus? status = null, int limit = 50, int offset = 0);
@@ -29,7 +28,6 @@ public interface IOrderService
 public class OrderService : IOrderService
 {
     private readonly IOrderRepository _orderRepository;
-    private readonly IOrderItemRepository _orderItemRepository;
     private readonly ICartRepository _cartRepository;
     private readonly IProductRepository _productRepository;
     private readonly ISellerProfileRepository _sellerRepository;
@@ -39,9 +37,17 @@ public class OrderService : IOrderService
     private readonly IUnitOfWork _unitOfWork;
     private readonly IRedisCacheService _cache;
 
-    private static string GetOrdersCacheKeyByUser(Guid userId)
+    private static string GetOrdersCacheKeyByUser(
+        Guid userId,
+        DateTime? fromDate,
+        DateTime? toDate,
+        int limit,
+        int offset)
     {
-        return $"orders:{userId}";
+        var fromTicks = fromDate?.Ticks.ToString() ?? "null";
+        var toTicks = toDate?.Ticks.ToString() ?? "null";
+
+        return $"orders:{userId}:from={fromTicks}:to={toTicks}:limit={limit}:offset={offset}";
     }
 
     private static string GetOrderCacheKeyByOrderIdAndUser(Guid userId, Guid orderId)
@@ -102,7 +108,6 @@ public class OrderService : IOrderService
     public OrderService
     (
         IOrderRepository orderRepository, 
-        IOrderItemRepository orderItemRepository, 
         ICartRepository cartRepository, 
         IProductRepository productRepository, 
         ISellerProfileRepository sellerRepository,
@@ -114,7 +119,6 @@ public class OrderService : IOrderService
     )
     {
         _orderRepository = orderRepository;
-        _orderItemRepository = orderItemRepository;
         _cartRepository = cartRepository;
         _productRepository = productRepository;
         _sellerRepository = sellerRepository;
@@ -125,7 +129,7 @@ public class OrderService : IOrderService
         _cache = cache;
     }
     
-    public async Task<OrderResponseDto> CreateOrderAsync(Guid userId)
+    public async Task<OrderResponseDto> CreateOrderAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -240,7 +244,10 @@ public class OrderService : IOrderService
 
             _logger.LogInformation("Order successfully created, order ID: {orderId}, user ID: {userId}", newOrder.Id, userId);
 
-            await _cache.RemoveDataAsync(GetOrdersCacheKeyByUser(userId));
+            await _cache.InvalidateUserOrdersAsync(userId, cancellationToken);
+
+            _logger.LogInformation("User orders removed from redis cache, user ID: {userId}", userId);
+            
             await _cache.RemoveDataAsync(GetOrdersCacheKeyOfSeller(sellerUserId));
             await _cache.RemoveDataAsync(GetOrdersWithStatusCacheKey(OrderStatus.Pending));
             await _cache.RemoveDataAsync(GetOrdersWithStatusCacheKey(OrderStatus.PaymentPending));
@@ -294,7 +301,7 @@ public class OrderService : IOrderService
     {
         await _helper.GetUserOr404(userId);
 
-        var cacheKey = GetOrdersCacheKeyByUser(userId);
+        var cacheKey = GetOrdersCacheKeyByUser(userId, filterRequest.FromDate, filterRequest.ToDate, filterRequest.Limit, filterRequest.Offset);
 
         var cachedOrder = await _cache.GetDataAsync<List<OrderResponseDto>>(cacheKey, cancellationToken);
 
@@ -404,7 +411,7 @@ public class OrderService : IOrderService
         return result;
     }
 
-    public async Task<bool> CancelOrderAsync(Guid userId, Guid orderId)
+    public async Task<bool> CancelOrderAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
         
@@ -493,7 +500,7 @@ public class OrderService : IOrderService
 
             _logger.LogWarning("Order was cancelled, user ID: {userId}, order ID: {orderId}", userId, orderId);
 
-            await _cache.RemoveDataAsync(GetOrdersCacheKeyByUser(userId));
+            await _cache.InvalidateUserOrdersAsync(userId, cancellationToken);
 
             _logger.LogInformation("Order deleted from redis cache: {userId}", userId);
 

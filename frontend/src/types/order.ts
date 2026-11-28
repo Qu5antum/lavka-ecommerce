@@ -55,3 +55,10 @@ export interface OrderResponseDto {
 export interface UpdateOrderStatusDto {
   status: OrderStatus
 }
+
+export interface FilterRequest {
+  fromDate?: string;
+  toDate?: string;
+  limit?: number;
+  offset?: number;
+}

@@ -22,11 +22,11 @@ public class OrderController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> CreateOrder()
+    public async Task<IActionResult> CreateOrder(CancellationToken cancellationToken = default)
     {
         Guid userId = _helper.GetUserId();
 
-        var order = await _service.CreateOrderAsync(userId);
+        var order = await _service.CreateOrderAsync(userId, cancellationToken);
 
         return Ok(order);
     }
@@ -52,11 +52,11 @@ public class OrderController : ControllerBase
     }
 
     [HttpDelete("{orderId:guid}/Cancel")]
-    public async Task<IActionResult> CancelOrder(Guid orderId)
+    public async Task<IActionResult> CancelOrder(Guid orderId, CancellationToken cancellationToken = default)
     {
         Guid userId = _helper.GetUserId();
 
-        await _service.CancelOrderAsync(userId, orderId);
+        await _service.CancelOrderAsync(userId, orderId, cancellationToken);
 
         return Ok("Order cancelled successfully");
     }

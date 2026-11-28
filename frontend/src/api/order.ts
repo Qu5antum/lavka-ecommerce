@@ -4,7 +4,8 @@ import type {
   UpdateOrderStatusDto, 
   OrderStatus,
   OrderResponseWithOutItemsDto,
-  OrderResponseWithItemsAndUser
+  OrderResponseWithItemsAndUser,
+  FilterRequest
 } from '../types/order'
 
 
@@ -14,9 +15,13 @@ export const orderApi = {
     return response.data
   },
 
-  async getOrdersOfUser(): Promise<OrderResponseDto[]> {
-    const response = await api.get<OrderResponseDto[]>('/Order/Orders')
-    return response.data
+  async getOrdersOfUser(filters?: FilterRequest): Promise<OrderResponseDto[]> {
+    const params = Object.fromEntries(
+      Object.entries(filters ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    );
+
+    const response = await api.get<OrderResponseDto[]>('/Order/Orders', { params });
+    return response.data;
   },
 
   async getOrderOfUser(orderId: string): Promise<OrderResponseDto> {

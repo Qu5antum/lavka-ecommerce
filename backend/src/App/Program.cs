@@ -13,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using App.Exceptions;
+using StackExchange.Redis;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -92,12 +93,18 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-// Redis configuration
+// Redis Configuration
+var redisConnectionString = builder.Configuration.GetConnectionString("Redis")
+    ?? "localhost:6379";
+
 builder.Services.AddStackExchangeRedisCache(option =>
 {
-    option.Configuration = builder.Configuration.GetConnectionString("Redis");
+    option.Configuration = redisConnectionString;
     option.InstanceName = "Shop_";
 });
+
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+    ConnectionMultiplexer.Connect(redisConnectionString));
 
 builder.Services.AddAuthorization();
 
