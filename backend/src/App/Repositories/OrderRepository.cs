@@ -17,7 +17,13 @@ public interface IOrderRepository : IBaseRepository<Order>
         int Offset = 0, 
         CancellationToken cancellationToken = default);
     Task<Order?> GetOrderWithItemsById(Guid orderId);
-    Task<List<OrderResponseDto>> GetOrdersWithStatus(OrderStatus? status = null, int limit = 50, int offset = 0);
+    Task<List<OrderResponseDto>> GetOrdersWithStatus(
+        DateTime? FromDate,
+        DateTime? ToDate,
+        OrderStatus? status = null, 
+        int Limit = 50, 
+        int Offset = 0,
+        CancellationToken cancellationToken = default);
     Task<List<Order>> GetOrderWithDate(DateTime fromDate, DateTime toDate);
     Task<int> GetPendingOrdersCountAsync();
     Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
@@ -87,10 +93,21 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
             .FirstOrDefaultAsync(o => o.Id == orderId);
     }
 
-    public async Task<List<OrderResponseDto>> GetOrdersWithStatus(OrderStatus? status = null, int limit = 50, int offset = 0)
+    public async Task<List<OrderResponseDto>> GetOrdersWithStatus(
+        DateTime? FromDate,
+        DateTime? ToDate,
+        OrderStatus? status = null, 
+        int Limit = 50, 
+        int Offset = 0,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         IQueryable<Order> query = _context.Orders
             .AsNoTracking();
+
+        if (FromDate.HasValue) query = query.Where(o => o.CreatedAt >= FromDate.Value);
+        if (ToDate.HasValue) query = query.Where(o => o.CreatedAt <= ToDate.Value);
 
         if (status.HasValue)
         {
@@ -100,8 +117,8 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
         query = query
             .OrderByDescending(o => o.CreatedAt)
             .ThenBy(o => o.Id)
-            .Skip(offset)
-            .Take(limit);
+            .Skip(Offset)
+            .Take(Limit);
 
         var result = await query.Select(o => new OrderResponseDto
             {

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using App.Enum;
 using Microsoft.Extensions.Caching.Distributed;
 using StackExchange.Redis;
 
@@ -13,6 +14,7 @@ public interface IRedisCacheService
     Task InvalidateByPatternAsync(string pattern, CancellationToken cancellationToken = default);
     Task InvalidateUserOrdersAsync(Guid userId, CancellationToken cancellationToken = default);
     Task InvalidateSellerOrdersAsync(Guid sellerUserId, CancellationToken cancellationToken = default);
+    Task InvalidateOrdersWithStatusAsync(OrderStatus status, CancellationToken cancellationToken = default);
 }
 
 public class RedisCacheService : IRedisCacheService
@@ -132,6 +134,15 @@ public class RedisCacheService : IRedisCacheService
         var pattern = $"*orders:seller:{sellerUserId}:*";
 
         _logger.LogInformation("Invalidating orders cache for seller {sellerUserId} with pattern {Pattern}", sellerUserId, pattern);
+
+        return InvalidateByPatternAsync(pattern, cancellationToken);
+    }
+
+    public Task InvalidateOrdersWithStatusAsync(OrderStatus status, CancellationToken cancellationToken = default)
+    {
+        var pattern = $"*orders:status:{status}:*";
+
+        _logger.LogInformation("Invalidating orders cache for admin, by status {status} with pattern {Patter}", status, pattern);
 
         return InvalidateByPatternAsync(pattern, cancellationToken);
     }

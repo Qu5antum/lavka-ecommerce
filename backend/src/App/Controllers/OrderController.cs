@@ -85,18 +85,18 @@ public class OrderController : ControllerBase
 
     [Authorize(Roles = "Moderator, Admin, Manager")]
     [HttpPut("{orderId:guid}/Status")]
-    public async Task<IActionResult> UpdateStatusOfOrder(Guid orderId, UpdateOrderStatusDto orderStatusDto)
+    public async Task<IActionResult> UpdateStatusOfOrder(Guid orderId, UpdateOrderStatusDto orderStatusDto, CancellationToken cancellationToken = default)
     {
-        await _service.UpdateOrderStatusAsync(orderId, orderStatusDto);
+        await _service.UpdateOrderStatusAsync(orderId, orderStatusDto, cancellationToken);
 
         return Ok("Order status successfully updated");
     }
 
     [Authorize(Roles = "Moderator, Admin, Manager")]
     [HttpGet("Orders/Admin")]
-    public async Task<IActionResult> GetOrders(OrderStatus? status)
+    public async Task<IActionResult> GetOrders([FromQuery] FilterRequest filterRequest, OrderStatus? status, CancellationToken cancellationToken = default)
     {
-        var orders = await _service.GetOrdersForAdminAsync(status);
+        var orders = await _service.GetOrdersForAdminAsync(filterRequest, status, cancellationToken);
 
         return Ok(orders);
     }
