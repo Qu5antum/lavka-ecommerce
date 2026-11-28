@@ -1,21 +1,25 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { sellerProfileApi } from '../api/seller'
 import { orderApi } from '../api/order'
-import type { 
-  SellerProfileResponseDto, 
-  SellerProfileCreateDto, 
-  SellerProfileUpdateDto 
+import type { FilterRequest } from '../types/order'
+import type {
+  SellerProfileResponseDto,
+  SellerProfileCreateDto,
+  SellerProfileUpdateDto,
 } from '../types/seller'
 import type { OrderResponseWithOutItemsDto } from '../types/order'
 import { SellerStatus } from '../types/seller'
-import { OrderStatus } from '../types/order' 
+import { OrderStatus } from '../types/order'
 import Brand from '../components/Brand'
+
+const PAGE_SIZE = 50
 
 export default function SellerProfilePage() {
   const [profile, setProfile] = useState<SellerProfileResponseDto | null>(null)
   const [orders, setOrders] = useState<OrderResponseWithOutItemsDto[]>([])
   const [loading, setLoading] = useState(true)
+  const [ordersLoading, setOrdersLoading] = useState(false)
   const [error, setError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
 
@@ -27,26 +31,39 @@ export default function SellerProfilePage() {
   const [isEditing, setIsEditing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
+  const [fromDateInput, setFromDateInput] = useState('')
+  const [toDateInput, setToDateInput] = useState('')
+  const [filters, setFilters] = useState<FilterRequest>({
+    limit: PAGE_SIZE,
+    offset: 0,
+  })
+
+  const loadSellerOrders = useCallback(async (activeFilters: FilterRequest) => {
+    try {
+      setOrdersLoading(true)
+      const ordersData = await orderApi.getOrdersOfSeller(activeFilters)
+      setOrders(ordersData)
+    } catch (err: any) {
+      setError(err.response?.data?.message || err.message || 'Failed to load seller orders')
+    } finally {
+      setOrdersLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
-    async function fetchSellerData() {
+    async function fetchSellerProfile() {
       try {
         setLoading(true)
-        
-        const [profileData, ordersData] = await Promise.all([
-          sellerProfileApi.getCurrentUserSellerProfile().catch((err) => {
-            if (err.response?.status !== 404) throw err
-            return null
-          }),
-          orderApi.getOrdersOfSeller().catch(() => [])
-        ])
+        const profileData = await sellerProfileApi.getCurrentUserSellerProfile().catch((err) => {
+          if (err.response?.status !== 404) throw err
+          return null
+        })
 
         if (profileData) {
           setProfile(profileData)
           setEditStoreName(profileData.storeName)
           setEditDescription(profileData.description || '')
         }
-        
-        setOrders(ordersData)
       } catch (err: any) {
         setError(err.message || 'Failed to load seller profile data')
       } finally {
@@ -54,8 +71,49 @@ export default function SellerProfilePage() {
       }
     }
 
-    fetchSellerData()
+    fetchSellerProfile()
   }, [])
+
+  useEffect(() => {
+    if (!profile) return
+    loadSellerOrders(filters)
+  }, [profile, filters, loadSellerOrders])
+
+  function handleApplyDateFilters(e: FormEvent) {
+    e.preventDefault()
+
+    setFilters({
+      fromDate: fromDateInput ? new Date(`${fromDateInput}T00:00:00`).toISOString() : undefined,
+      toDate: toDateInput ? new Date(`${toDateInput}T23:59:59.999`).toISOString() : undefined,
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
+  }
+
+  function handleResetDateFilters() {
+    setFromDateInput('')
+    setToDateInput('')
+    setFilters({
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
+  }
+
+  function handlePrevPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: Math.max(0, currentOffset - PAGE_SIZE),
+    }))
+  }
+
+  function handleNextPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: currentOffset + PAGE_SIZE,
+    }))
+  }
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
@@ -89,16 +147,16 @@ export default function SellerProfilePage() {
         storeName: editStoreName,
         description: editDescription,
       }
-      
+
       await sellerProfileApi.updateSellerProfile(profile.id, updateDto)
-      
+
       setProfile({
         ...profile,
         storeName: editStoreName,
         description: editDescription,
         updatedAt: new Date(),
       })
-      
+
       setIsEditing(false)
       setSuccessMessage('Profile successfully updated!')
     } catch (err: any) {
@@ -146,6 +204,10 @@ export default function SellerProfilePage() {
 
   if (loading) return <div className="loading">Loading profile...</div>
 
+  const currentOffset = filters.offset ?? 0
+  const currentPage = Math.floor(currentOffset / PAGE_SIZE) + 1
+  const hasNextPage = orders.length === PAGE_SIZE
+
   return (
     <main className="seller-profile-page">
       <header className="site-header">
@@ -165,13 +227,13 @@ export default function SellerProfilePage() {
           <div className="profile-card">
             <h2>Create Your Store</h2>
             <p className="subtitle">You don't have a seller profile yet. Fill out the form below to start selling.</p>
-            
+
             <form onSubmit={handleCreate} className="profile-form">
               <label className="form-field">
                 <span>Store Name *</span>
-                <input 
-                  type="text" 
-                  placeholder="My Awesome Store" 
+                <input
+                  type="text"
+                  placeholder="My Awesome Store"
                   value={storeName}
                   onChange={(e) => setStoreName(e.target.value)}
                   required
@@ -180,9 +242,9 @@ export default function SellerProfilePage() {
 
               <label className="form-field">
                 <span>Description</span>
-                <textarea 
-                  rows={4} 
-                  placeholder="Tell customers about your store..." 
+                <textarea
+                  rows={4}
+                  placeholder="Tell customers about your store..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
@@ -225,8 +287,8 @@ export default function SellerProfilePage() {
                 <form onSubmit={handleUpdate} className="profile-form">
                   <label className="form-field">
                     <span>Store Name</span>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       value={editStoreName}
                       onChange={(e) => setEditStoreName(e.target.value)}
                       required
@@ -235,8 +297,8 @@ export default function SellerProfilePage() {
 
                   <label className="form-field">
                     <span>Description</span>
-                    <textarea 
-                      rows={4} 
+                    <textarea
+                      rows={4}
                       value={editDescription}
                       onChange={(e) => setEditDescription(e.target.value)}
                     />
@@ -257,28 +319,85 @@ export default function SellerProfilePage() {
             <section className="seller-orders-section">
               <h2>Store Orders ({orders.length})</h2>
 
-              {orders.length === 0 ? (
-                <p className="no-orders">No orders received yet.</p>
-              ) : (
-                <div className="orders-list">
-                  {orders.map((order) => (
-                    <div key={order.id} className="order-card">
-                      <div className="order-info">
-                        <h4>Order ID: {order.id}</h4>
-                        <p className="order-date">
-                          Date: {new Date(order.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                      <div className="order-meta">
-                        <span className="order-amount">${order.totalAmount}</span>
-                        {renderOrderStatus(order.status)}
-                        <Link to={`/seller/order/${order.id}/detail`} className="button button--quiet order-details-link">
-                          View Details →
-                        </Link>
-                      </div>
-                    </div>
-                  ))}
+              <form className="orders-filters" onSubmit={handleApplyDateFilters}>
+                <label className="filter-field">
+                  <span>From Date</span>
+                  <input
+                    type="date"
+                    value={fromDateInput}
+                    onChange={(e) => setFromDateInput(e.target.value)}
+                  />
+                </label>
+
+                <label className="filter-field">
+                  <span>To Date</span>
+                  <input
+                    type="date"
+                    value={toDateInput}
+                    onChange={(e) => setToDateInput(e.target.value)}
+                  />
+                </label>
+
+                <div className="filter-actions">
+                  <button type="submit" className="button button--dark button--small">
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--quiet button--small"
+                    onClick={handleResetDateFilters}
+                  >
+                    Reset
+                  </button>
                 </div>
+              </form>
+
+              {ordersLoading ? (
+                <p className="loading">Loading orders...</p>
+              ) : orders.length === 0 ? (
+                <p className="no-orders">No orders found for the selected dates.</p>
+              ) : (
+                <>
+                  <div className="orders-list">
+                    {orders.map((order) => (
+                      <div key={order.id} className="order-card">
+                        <div className="order-info">
+                          <h4>Order ID: {order.id}</h4>
+                          <p className="order-date">
+                            Date: {new Date(order.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <div className="order-meta">
+                          <span className="order-amount">${order.totalAmount}</span>
+                          {renderOrderStatus(order.status)}
+                          <Link to={`/seller/order/${order.id}/detail`} className="button button--quiet order-details-link">
+                            View Details →
+                          </Link>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="orders-pagination">
+                    <button
+                      type="button"
+                      className="button button--quiet button--small"
+                      disabled={currentOffset === 0}
+                      onClick={handlePrevPage}
+                    >
+                      ← Previous
+                    </button>
+                    <span>Page {currentPage}</span>
+                    <button
+                      type="button"
+                      className="button button--quiet button--small"
+                      disabled={!hasNextPage}
+                      onClick={handleNextPage}
+                    >
+                      Next →
+                    </button>
+                  </div>
+                </>
               )}
             </section>
           </>

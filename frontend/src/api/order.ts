@@ -34,8 +34,12 @@ export const orderApi = {
     return response.data
   },
 
-  async getOrdersOfSeller(): Promise<OrderResponseWithOutItemsDto[]> {
-    const response = await api.get<OrderResponseWithOutItemsDto[]>('/Order/Orders/Seller')
+  async getOrdersOfSeller(filters?: FilterRequest): Promise<OrderResponseWithOutItemsDto[]> {
+    const params = Object.fromEntries(
+      Object.entries(filters ?? {}).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    );
+
+    const response = await api.get<OrderResponseWithOutItemsDto[]>('/Order/Orders/Seller', { params })
     return response.data
   },
 
