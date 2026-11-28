@@ -16,7 +16,9 @@ public interface IOrderRepository : IBaseRepository<Order>
         int Limit = 50, 
         int Offset = 0, 
         CancellationToken cancellationToken = default);
-    Task<Order?> GetOrderWithItemsById(Guid orderId);
+    Task<Order?> GetOrderWithItemsById(
+        Guid orderId,
+        CancellationToken cancellationToken = default);
     Task<List<OrderResponseDto>> GetOrdersWithStatus(
         DateTime? FromDate,
         DateTime? ToDate,
@@ -24,8 +26,7 @@ public interface IOrderRepository : IBaseRepository<Order>
         int Limit = 50, 
         int Offset = 0,
         CancellationToken cancellationToken = default);
-    Task<List<Order>> GetOrderWithDate(DateTime fromDate, DateTime toDate);
-    Task<int> GetPendingOrdersCountAsync();
+    Task<int> GetPendingOrdersCountAsync(CancellationToken cancellationToken = default);
     Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
         Guid sellerId, 
         DateTime? FromDate, 
@@ -33,7 +34,10 @@ public interface IOrderRepository : IBaseRepository<Order>
         int Limit = 50, 
         int Offset = 0, 
         CancellationToken cancellationToken = default);
-    Task<OrderResponseWithItemsAndUser?> GetOrderOfSellerAsync(Guid sellerId, Guid orderId);
+    Task<OrderResponseWithItemsAndUser?> GetOrderOfSellerAsync(
+        Guid sellerId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default);
 }
 
 
@@ -86,8 +90,12 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
             .ToListAsync();
     }
 
-    public async Task<Order?> GetOrderWithItemsById(Guid orderId)
+    public async Task<Order?> GetOrderWithItemsById(
+        Guid orderId,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return await _context.Orders
             .Include(o => o.orderItems)
             .FirstOrDefaultAsync(o => o.Id == orderId);
@@ -146,18 +154,10 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
         return result;
     }
 
-    public async Task<List<Order>> GetOrderWithDate(DateTime fromDate, DateTime toDate)
+    public async Task<int> GetPendingOrdersCountAsync(CancellationToken cancellationToken = default)
     {
-        var endOfDay = toDate.Date.AddDays(1).AddTicks(-1);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        return await _context.Orders
-            .AsNoTracking()
-            .Where(o => o.CreatedAt >= fromDate && o.CreatedAt <= endOfDay)
-            .ToListAsync();
-    }
-
-    public async Task<int> GetPendingOrdersCountAsync()
-    {
         return await _context.Orders
             .Where(o => o.status == OrderStatus.Pending)
             .Select(o => o.Id)
@@ -197,8 +197,13 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
             .ToListAsync();
     }
 
-    public async Task<OrderResponseWithItemsAndUser?> GetOrderOfSellerAsync(Guid sellerId, Guid orderId)
+    public async Task<OrderResponseWithItemsAndUser?> GetOrderOfSellerAsync(
+        Guid sellerId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var order = await _context.Orders
             .AsNoTracking()
             .Where(o => o.Id == orderId && o.orderItems.Any(oi => oi.Product.SellerProfileId == sellerId))

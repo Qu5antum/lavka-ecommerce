@@ -13,18 +13,40 @@ namespace App.Services;
 
 public interface IOrderService
 {
-    Task<OrderResponseDto> CreateOrderAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default);
-    Task<OrderResponseDto> GetOrderByUserIdAsync(Guid userId, Guid orderId);
-    Task<bool> CancelOrderAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default);
+    Task<OrderResponseDto> CreateOrderAsync(
+        Guid userId, 
+        CancellationToken cancellationToken = default);
+    Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(
+        Guid userId, 
+        FilterRequest filterRequest, 
+        CancellationToken cancellationToken = default);
+    Task<OrderResponseDto> GetOrderByUserIdAsync(
+        Guid userId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default);
+    Task<bool> CancelOrderAsync(
+        Guid userId, 
+        Guid orderId, 
+        CancellationToken cancellationToken = default);
     Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
         Guid sellerUserId, 
         FilterRequest filterRequest, 
         CancellationToken cancellationToken = default);
-    Task<bool> UpdateOrderStatusAsync(Guid orderId, UpdateOrderStatusDto orderStatusDto, CancellationToken cancellationToken = default);
-    Task<List<OrderResponseDto>> GetOrdersForAdminAsync(FilterRequest filterRequest, OrderStatus? status = null, CancellationToken cancellationToken = default);
-    Task<OrderResponseDto> GetOrderAdminAsync(Guid orderId);
-    Task<OrderResponseWithItemsAndUser> GetOrderOfSellerWithItemAndUserAsync(Guid userId, Guid orderId);
+    Task<bool> UpdateOrderStatusAsync(
+        Guid orderId, 
+        UpdateOrderStatusDto orderStatusDto,
+        CancellationToken cancellationToken = default);
+    Task<List<OrderResponseDto>> GetOrdersForAdminAsync(
+        FilterRequest filterRequest, 
+        OrderStatus? status = null, 
+        CancellationToken cancellationToken = default);
+    Task<OrderResponseDto> GetOrderAdminAsync(
+        Guid orderId, 
+        CancellationToken cancellationToken = default);
+    Task<OrderResponseWithItemsAndUser> GetOrderOfSellerWithItemAndUserAsync(
+        Guid userId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default);
 }
 
 
@@ -143,7 +165,9 @@ public class OrderService : IOrderService
         _cache = cache;
     }
     
-    public async Task<OrderResponseDto> CreateOrderAsync(Guid userId, CancellationToken cancellationToken = default)
+    public async Task<OrderResponseDto> CreateOrderAsync(
+        Guid userId, 
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -305,7 +329,10 @@ public class OrderService : IOrderService
         }
     }
 
-    public async Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default)
+    public async Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(
+        Guid userId, 
+        FilterRequest filterRequest, 
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -367,7 +394,10 @@ public class OrderService : IOrderService
         return result;
     }
 
-    public async Task<OrderResponseDto> GetOrderByUserIdAsync(Guid userId, Guid orderId)
+    public async Task<OrderResponseDto> GetOrderByUserIdAsync(
+        Guid userId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -425,7 +455,10 @@ public class OrderService : IOrderService
         return result;
     }
 
-    public async Task<bool> CancelOrderAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default)
+    public async Task<bool> CancelOrderAsync(
+        Guid userId, 
+        Guid orderId, 
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
         
@@ -601,7 +634,10 @@ public class OrderService : IOrderService
         return result;
     }
 
-    public async Task<OrderResponseWithItemsAndUser> GetOrderOfSellerWithItemAndUserAsync(Guid userId, Guid orderId)
+    public async Task<OrderResponseWithItemsAndUser> GetOrderOfSellerWithItemAndUserAsync(
+        Guid userId, 
+        Guid orderId,
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -623,7 +659,7 @@ public class OrderService : IOrderService
             throw new NotFoundException("Seller not found");
         }
 
-        var order = await _orderRepository.GetOrderOfSellerAsync(seller.Id, orderId);
+        var order = await _orderRepository.GetOrderOfSellerAsync(seller.Id, orderId, cancellationToken);
 
         if (order is null)
         {
@@ -840,11 +876,13 @@ public class OrderService : IOrderService
         return result;
     }
 
-    public async Task<OrderResponseDto> GetOrderAdminAsync(Guid orderId)
+    public async Task<OrderResponseDto> GetOrderAdminAsync(
+        Guid orderId, 
+        CancellationToken cancellationToken = default)
     {
         var cacheKey = GetOrderCacheKey(orderId);
 
-        var cachedOrder = await _cache.GetDataAsync<OrderResponseDto>(cacheKey);
+        var cachedOrder = await _cache.GetDataAsync<OrderResponseDto>(cacheKey, cancellationToken);
 
         if (cachedOrder is not null)
         {
@@ -852,7 +890,7 @@ public class OrderService : IOrderService
             return cachedOrder;
         }
 
-        var order = await _orderRepository.GetOrderWithItemsById(orderId);
+        var order = await _orderRepository.GetOrderWithItemsById(orderId, cancellationToken);
 
         if (order is null)
         {
@@ -882,7 +920,8 @@ public class OrderService : IOrderService
         await _cache.SetDataAsync(
             cacheKey,
             result,
-            TimeSpan.FromMinutes(5)
+            TimeSpan.FromMinutes(5),
+            cancellationToken
         );
 
         return result;

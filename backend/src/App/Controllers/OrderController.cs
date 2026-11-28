@@ -42,11 +42,11 @@ public class OrderController : ControllerBase
     }
 
     [HttpGet("{orderId:guid}")]
-    public async Task<IActionResult> GetOrderOfUser(Guid orderId)
+    public async Task<IActionResult> GetOrderOfUser(Guid orderId, CancellationToken cancellationToken = default)
     {
         Guid userId = _helper.GetUserId();
 
-        var order = await _service.GetOrderByUserIdAsync(userId, orderId);
+        var order = await _service.GetOrderByUserIdAsync(userId, orderId, cancellationToken);
 
         return Ok(order);
     }
@@ -74,11 +74,11 @@ public class OrderController : ControllerBase
 
     [Authorize(Roles = "Seller")]
     [HttpGet("{orderId:guid}/Seller/Detail")]
-    public async Task<IActionResult> GetOrderWithItemsAndUser(Guid orderId)
+    public async Task<IActionResult> GetOrderWithItemsAndUser(Guid orderId, CancellationToken cancellationToken = default)
     {
         Guid userId = _helper.GetUserId();
 
-        var order = await _service.GetOrderOfSellerWithItemAndUserAsync(userId, orderId);
+        var order = await _service.GetOrderOfSellerWithItemAndUserAsync(userId, orderId, cancellationToken);
 
         return Ok(order);
     }
@@ -103,9 +103,9 @@ public class OrderController : ControllerBase
 
     [Authorize(Roles = "Moderator, Admin, Manager")]
     [HttpGet("{orderId:guid}/Admin")]
-    public async Task<IActionResult> GetOrder(Guid orderId)
+    public async Task<IActionResult> GetOrder(Guid orderId, CancellationToken cancellationToken = default)
     {
-        var order = await _service.GetOrderAdminAsync(orderId);
+        var order = await _service.GetOrderAdminAsync(orderId, cancellationToken);
 
         return Ok(order);
     }
