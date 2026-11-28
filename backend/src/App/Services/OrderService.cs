@@ -515,6 +515,8 @@ public class OrderService : IOrderService
             _logger.LogWarning("Order was cancelled, user ID: {userId}, order ID: {orderId}", userId, orderId);
 
             await _cache.InvalidateUserOrdersAsync(userId, cancellationToken);
+            await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
+            await _cache.InvalidateOrdersWithStatusAsync(order.status, cancellationToken);
 
             _logger.LogInformation("Order deleted from redis cache: {userId}", userId);
 
