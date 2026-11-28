@@ -55,13 +55,18 @@ export const orderApi = {
     return response.data
   },
 
-  async getOrdersAdmin(status?: OrderStatus): Promise<OrderResponseDto[]> {
-    const params: Record<string, any> = {}
-    if (status !== undefined) {
-      params.status = status
-    }
-    const response = await api.get<OrderResponseDto[]>('/Order/Orders/Admin', { params })
-    return response.data
+  async getOrdersAdmin(status?: OrderStatus, filters?: FilterRequest): Promise<OrderResponseDto[]> {
+    const rawParams: Record<string, unknown> = {
+      ...(filters ?? {}),
+      status,
+    };
+
+    const params = Object.fromEntries(
+      Object.entries(rawParams).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    );
+
+    const response = await api.get<OrderResponseDto[]>('/Order/Orders/Admin', { params });
+    return response.data;
   },
 
   async getOrderAdmin(orderId: string): Promise<OrderResponseDto> {

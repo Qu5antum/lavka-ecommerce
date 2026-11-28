@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { orderApi } from '../api/order'
+import type { FilterRequest } from '../types/order'
 import { userApi } from '../api/user'
 import type { OrderResponseDto } from '../types/order'
 import { OrderStatus } from '../types/order'
@@ -9,13 +10,42 @@ import { UserRole } from '../types/user'
 import Brand from '../components/Brand'
 import '../style/adminOrdersPage.css'
 
+const PAGE_SIZE = 50
+
 export default function AdminOrdersPage() {
-  const navigate = useNavigate() 
+  const navigate = useNavigate()
   const [currentUser, setCurrentUser] = useState<UserResponseDto | null>(null)
   const [orders, setOrders] = useState<OrderResponseDto[]>([])
   const [loading, setLoading] = useState(true)
+  const [ordersLoading, setOrdersLoading] = useState(false)
   const [error, setError] = useState('')
+
   const [selectedStatus, setSelectedStatus] = useState<string>('all')
+  const [fromDateInput, setFromDateInput] = useState('')
+  const [toDateInput, setToDateInput] = useState('')
+
+  const [filters, setFilters] = useState<FilterRequest>({
+    limit: PAGE_SIZE,
+    offset: 0,
+  })
+
+  const fetchOrders = useCallback(
+    async (statusVal: string, activeFilters: FilterRequest) => {
+      try {
+        setOrdersLoading(true)
+        setError('')
+
+        const statusNum = statusVal === 'all' ? undefined : (Number(statusVal) as OrderStatus)
+        const data = await orderApi.getOrdersAdmin(statusNum, activeFilters)
+        setOrders(data)
+      } catch (err: any) {
+        setError(err.response?.data?.message || err.message || 'Failed to load orders')
+      } finally {
+        setOrdersLoading(false)
+      }
+    },
+    []
+  )
 
   useEffect(() => {
     async function initAdminOrders() {
@@ -32,10 +62,9 @@ export default function AdminOrdersPage() {
           setLoading(false)
           return
         }
-
-        await fetchOrders()
       } catch (err: any) {
         setError(err.response?.data?.message || err.message || 'Failed to initialize orders page')
+      } finally {
         setLoading(false)
       }
     }
@@ -43,30 +72,58 @@ export default function AdminOrdersPage() {
     initAdminOrders()
   }, [])
 
-  async function fetchOrders(statusFilter?: OrderStatus) {
-    try {
-      setLoading(true)
-      setError('')
+  useEffect(() => {
+    if (!currentUser) return
+    const allowedRoles = UserRole.Admin | UserRole.Manager | UserRole.Moderator
+    if ((currentUser.roles & allowedRoles) === 0) return
 
-      const data = await orderApi.getOrdersAdmin(statusFilter)
-      setOrders(data)
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Failed to load orders')
-    } finally {
-      setLoading(false)
-    }
-  }
+    fetchOrders(selectedStatus, filters)
+  }, [currentUser, selectedStatus, filters, fetchOrders])
 
   function handleStatusChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const val = e.target.value
     setSelectedStatus(val)
-    const statusNum = val === 'all' ? undefined : (Number(val) as OrderStatus)
-    fetchOrders(statusNum)
+    setFilters((prev) => ({
+      ...prev,
+      offset: 0,
+    }))
+  }
+
+  function handleApplyFilters(e: FormEvent) {
+    e.preventDefault()
+
+    setFilters({
+      fromDate: fromDateInput ? new Date(`${fromDateInput}T00:00:00`).toISOString() : undefined,
+      toDate: toDateInput ? new Date(`${toDateInput}T23:59:59.999`).toISOString() : undefined,
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
   }
 
   function handleResetFilters() {
     setSelectedStatus('all')
-    fetchOrders()
+    setFromDateInput('')
+    setToDateInput('')
+    setFilters({
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
+  }
+
+  function handlePrevPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: Math.max(0, currentOffset - PAGE_SIZE),
+    }))
+  }
+
+  function handleNextPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: currentOffset + PAGE_SIZE,
+    }))
   }
 
   function getStatusLabel(status: OrderStatus): { label: string; className: string } {
@@ -90,7 +147,7 @@ export default function AdminOrdersPage() {
     }
   }
 
-  if (loading && orders.length === 0) return <div className="loading">Loading orders...</div>
+  if (loading && !currentUser) return <div className="loading">Loading page...</div>
 
   if (error && error.includes('Access Denied')) {
     return (
@@ -114,6 +171,11 @@ export default function AdminOrdersPage() {
     )
   }
 
+  const currentOffset = filters.offset ?? 0
+  const currentPage = Math.floor(currentOffset / PAGE_SIZE) + 1
+  const hasNextPage = orders.length === PAGE_SIZE
+  const isFilterActive = selectedStatus !== 'all' || !!fromDateInput || !!toDateInput
+
   return (
     <main className="admin-orders-page">
       <header className="site-header">
@@ -132,7 +194,7 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="filters-card">
-          <div className="filters-grid">
+          <form onSubmit={handleApplyFilters} className="filters-grid">
             <div className="filter-field">
               <label>Filter by Status</label>
               <select value={selectedStatus} onChange={handleStatusChange}>
@@ -147,14 +209,35 @@ export default function AdminOrdersPage() {
               </select>
             </div>
 
+            <div className="filter-field">
+              <label>From Date</label>
+              <input
+                type="date"
+                value={fromDateInput}
+                onChange={(e) => setFromDateInput(e.target.value)}
+              />
+            </div>
+
+            <div className="filter-field">
+              <label>To Date</label>
+              <input
+                type="date"
+                value={toDateInput}
+                onChange={(e) => setToDateInput(e.target.value)}
+              />
+            </div>
+
             <div className="filter-actions">
-              {selectedStatus !== 'all' && (
+              <button type="submit" className="button button--dark">
+                Apply
+              </button>
+              {isFilterActive && (
                 <button type="button" className="button button--quiet" onClick={handleResetFilters}>
-                  Reset Filter
+                  Reset Filters
                 </button>
               )}
             </div>
-          </div>
+          </form>
         </div>
 
         {error && <p className="form-message form-message--error">{error}</p>}
@@ -162,54 +245,80 @@ export default function AdminOrdersPage() {
         <div className="orders-table-card">
           <h2>All Orders ({orders.length})</h2>
 
-          {orders.length === 0 ? (
+          {ordersLoading ? (
+            <p className="loading">Loading orders...</p>
+          ) : orders.length === 0 ? (
             <p className="no-orders">No orders found.</p>
           ) : (
-            <div className="table-responsive">
-              <table className="admin-orders-table">
-                <thead>
-                  <tr>
-                    <th>Order ID</th>
-                    <th>User ID</th>
-                    <th>Total Amount</th>
-                    <th>Status</th>
-                    <th>Created At</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((order) => {
-                    const statusInfo = getStatusLabel(order.status)
-                    return (
-                      <tr 
-                        key={order.id} 
-                        className="order-row-clickable" 
-                        onClick={() => navigate(`/admin/orders/${order.id}`)} 
-                      >
-                        <td className="order-id-cell">{order.id}</td>
-                        <td className="order-user-id-cell">{order.userId}</td>
-                        <td className="order-amount-cell">${order.totalAmount.toFixed(2)}</td>
-                        <td>
-                          <span className={`status-badge ${statusInfo.className}`}>
-                            {statusInfo.label}
-                          </span>
-                        </td>
-                        <td className="order-date-cell">{new Date(order.createdAt).toLocaleString()}</td>
-                        <td>
-                          <Link 
-                            to={`/admin/orders/${order.id}`} 
-                            className="button button--quiet"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            Details →
-                          </Link>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="table-responsive">
+                <table className="admin-orders-table">
+                  <thead>
+                    <tr>
+                      <th>Order ID</th>
+                      <th>User ID</th>
+                      <th>Total Amount</th>
+                      <th>Status</th>
+                      <th>Created At</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map((order) => {
+                      const statusInfo = getStatusLabel(order.status)
+                      return (
+                        <tr
+                          key={order.id}
+                          className="order-row-clickable"
+                          onClick={() => navigate(`/admin/orders/${order.id}`)}
+                        >
+                          <td className="order-id-cell">{order.id}</td>
+                          <td className="order-user-id-cell">{order.userId}</td>
+                          <td className="order-amount-cell">${order.totalAmount.toFixed(2)}</td>
+                          <td>
+                            <span className={`status-badge ${statusInfo.className}`}>
+                              {statusInfo.label}
+                            </span>
+                          </td>
+                          <td className="order-date-cell">
+                            {new Date(order.createdAt).toLocaleString()}
+                          </td>
+                          <td>
+                            <Link
+                              to={`/admin/orders/${order.id}`}
+                              className="button button--quiet"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              Details →
+                            </Link>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="orders-pagination">
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  disabled={currentOffset === 0 || ordersLoading}
+                  onClick={handlePrevPage}
+                >
+                  ← Previous
+                </button>
+                <span>Page {currentPage}</span>
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  disabled={!hasNextPage || ordersLoading}
+                  onClick={handleNextPage}
+                >
+                  Next →
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>
