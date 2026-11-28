@@ -17,7 +17,10 @@ public interface IOrderService
     Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default);
     Task<OrderResponseDto> GetOrderByUserIdAsync(Guid userId, Guid orderId);
     Task<bool> CancelOrderAsync(Guid userId, Guid orderId, CancellationToken cancellationToken = default);
-    Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid userId, int limit = 50, int offset = 0);
+    Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
+        Guid sellerUserId, 
+        FilterRequest filterRequest, 
+        CancellationToken cancellationToken = default);
     Task<bool> UpdateOrderStatusAsync(Guid orderId, UpdateOrderStatusDto orderStatusDto);
     Task<List<OrderResponseDto>> GetOrdersForAdminAsync(OrderStatus? status = null, int limit = 50, int offset = 0);
     Task<OrderResponseDto> GetOrderAdminAsync(Guid orderId);
@@ -55,9 +58,17 @@ public class OrderService : IOrderService
         return $"order:{userId}:{orderId}";
     }
 
-    private static string GetOrdersCacheKeyOfSeller(Guid userId)
+    private static string GetOrdersCacheKeyOfSeller(
+        Guid sellerUserId,
+        DateTime? fromDate,
+        DateTime? toDate,
+        int limit,
+        int offset)
     {
-        return $"orderSeller:{userId}";
+        var fromTicks = fromDate?.Ticks.ToString() ?? "null";
+        var toTicks = toDate?.Ticks.ToString() ?? "null";
+
+        return $"orders:seller:{sellerUserId}:from={fromTicks}:to={toTicks}:limit={limit}:offset={offset}";
     }
 
     private static string GetOrdersCacheKey()
@@ -247,8 +258,9 @@ public class OrderService : IOrderService
             await _cache.InvalidateUserOrdersAsync(userId, cancellationToken);
 
             _logger.LogInformation("User orders removed from redis cache, user ID: {userId}", userId);
-            
-            await _cache.RemoveDataAsync(GetOrdersCacheKeyOfSeller(sellerUserId));
+
+            await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
+
             await _cache.RemoveDataAsync(GetOrdersWithStatusCacheKey(OrderStatus.Pending));
             await _cache.RemoveDataAsync(GetOrdersWithStatusCacheKey(OrderStatus.PaymentPending));
             await _cache.RemoveDataAsync(GetOrdersWithStatusCacheKey(OrderStatus.Paid));
@@ -313,12 +325,13 @@ public class OrderService : IOrderService
 
         DateTime? normalizedFrom = _helper.DateTimeRoundToMinutes(filterRequest.FromDate, 5);
         DateTime? normalizedTo = _helper.DateTimeRoundToMinutes(filterRequest.ToDate, 5);
+        int normalizedLimit = _helper.ClampLimit(filterRequest.Limit);
 
         var orders = await _orderRepository.GetOrdersByUserIdAsync(
             userId, 
             normalizedFrom, 
             normalizedTo, 
-            filterRequest.Limit, 
+            normalizedLimit, 
             filterRequest.Offset,
             cancellationToken);
 
@@ -504,9 +517,10 @@ public class OrderService : IOrderService
 
             _logger.LogInformation("Order deleted from redis cache: {userId}", userId);
 
+            await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
+            
             await _cache.RemoveDataAsync(GetProductsCacheKey());
             await _cache.RemoveDataAsync(GetProductsOutOfStockCacheyKey());
-            await _cache.RemoveDataAsync(GetOrdersCacheKeyOfSeller(sellerUserId));
             await _cache.RemoveDataAsync(GetOrderCacheKeyByOrderIdAndUser(userId, orderId));
             await _cache.RemoveDataAsync(GetOrderWithItemsByIdAndUserIdCachKey(sellerProfileId, orderId));
 
@@ -522,27 +536,41 @@ public class OrderService : IOrderService
         }
     }
 
-    public async Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid userId, int limit = 50, int offset = 0)
+    public async Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
+        Guid sellerUserId, 
+        FilterRequest filterRequest, 
+        CancellationToken cancellationToken = default)
     {
-        var seller = await _sellerRepository.GetSellerProfileByUserIdAsync(userId);
+        var seller = await _sellerRepository.GetSellerProfileByUserIdAsync(sellerUserId);
 
         if (seller == null)
         {
-            _logger.LogWarning("Seller not found by user ID: {userId}", userId);
+            _logger.LogWarning("Seller not found by user ID: {userId}", sellerUserId);
             throw new NotFoundException("Seller not found by user");
         }
 
-        var cacheKey = GetOrdersCacheKeyOfSeller(userId);
+        var cacheKey = GetOrdersCacheKeyOfSeller(sellerUserId, filterRequest.FromDate, filterRequest.ToDate, filterRequest.Limit, filterRequest.Offset);
 
         var cachedOrders = await _cache.GetDataAsync<List<OrderResponseWithOutItemsDto>>(cacheKey);
 
         if (cachedOrders is not null)
         {
-            _logger.LogInformation("Orders retrieved from redis cache: {userId}", userId);
+            _logger.LogInformation("Orders retrieved from redis cache: {userId}", sellerUserId);
             return cachedOrders;
         }
 
-        var orders = await _orderRepository.GetOrdersOfSellerAsync(seller.Id, limit, offset);
+        DateTime? normalizedFrom = _helper.DateTimeRoundToMinutes(filterRequest.FromDate, 5);
+        DateTime? normalizedTo = _helper.DateTimeRoundToMinutes(filterRequest.ToDate, 5);
+        int normalizedLimit = _helper.ClampLimit(filterRequest.Limit);
+
+        var orders = await _orderRepository.GetOrdersOfSellerAsync(
+            seller.Id,
+            normalizedFrom,
+            normalizedTo,
+            normalizedLimit,
+            filterRequest.Offset,
+            cancellationToken
+        );
 
         var result = orders.Select(order => new OrderResponseWithOutItemsDto
         {

@@ -12,6 +12,7 @@ public interface IRedisCacheService
     Task RemoveDataAsync(string key, CancellationToken cancellationToken = default);
     Task InvalidateByPatternAsync(string pattern, CancellationToken cancellationToken = default);
     Task InvalidateUserOrdersAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task InvalidateSellerOrdersAsync(Guid sellerUserId, CancellationToken cancellationToken = default);
 }
 
 public class RedisCacheService : IRedisCacheService
@@ -120,7 +121,18 @@ public class RedisCacheService : IRedisCacheService
     public Task InvalidateUserOrdersAsync(Guid userId, CancellationToken cancellationToken = default)
     {
         var pattern = $"*orders:{userId}:*";
+
         _logger.LogInformation("Invalidating orders cache for user {UserId} with pattern {Pattern}", userId, pattern);
+
+        return InvalidateByPatternAsync(pattern, cancellationToken);
+    }
+
+    public Task InvalidateSellerOrdersAsync(Guid sellerUserId, CancellationToken cancellationToken = default)
+    {
+        var pattern = $"*orders:seller:{sellerUserId}:*";
+
+        _logger.LogInformation("Invalidating orders cache for seller {sellerUserId} with pattern {Pattern}", sellerUserId, pattern);
+
         return InvalidateByPatternAsync(pattern, cancellationToken);
     }
 }

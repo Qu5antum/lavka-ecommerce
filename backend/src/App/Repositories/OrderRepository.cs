@@ -20,7 +20,13 @@ public interface IOrderRepository : IBaseRepository<Order>
     Task<List<OrderResponseDto>> GetOrdersWithStatus(OrderStatus? status = null, int limit = 50, int offset = 0);
     Task<List<Order>> GetOrderWithDate(DateTime fromDate, DateTime toDate);
     Task<int> GetPendingOrdersCountAsync();
-    Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid sellerId, int limit = 50, int offset = 0);
+    Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
+        Guid sellerId, 
+        DateTime? FromDate, 
+        DateTime? ToDate, 
+        int Limit = 50, 
+        int Offset = 0, 
+        CancellationToken cancellationToken = default);
     Task<OrderResponseWithItemsAndUser?> GetOrderOfSellerAsync(Guid sellerId, Guid orderId);
 }
 
@@ -141,12 +147,25 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
             .CountAsync();
     }
 
-    public async Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid sellerId, int limit = 50, int offset = 0)
+    public async Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(
+        Guid sellerId, 
+        DateTime? FromDate, 
+        DateTime? ToDate, 
+        int Limit = 50, 
+        int Offset = 0, 
+        CancellationToken cancellationToken = default)
     {
-        return await _context.Orders
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IQueryable<Order> query = _context.Orders
             .AsNoTracking()
+            .Where(o => o.orderItems.Any(oi => oi.Product.SellerProfileId == sellerId));
+
+        if (FromDate.HasValue) query = query.Where(o => o.CreatedAt >= FromDate.Value);
+        if (ToDate.HasValue) query = query.Where(o => o.CreatedAt <= ToDate.Value);
+
+        return await query
             .OrderByDescending(o => o.CreatedAt)
-            .Where(o => o.orderItems.Any(oi => oi.Product.SellerProfileId == sellerId))
             .Select(o => new OrderResponseWithOutItemsDto
             {
                 Id = o.Id,
@@ -156,8 +175,8 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
                 CreatedAt = o.CreatedAt,
                 UpdatedAt = o.UpdatedAt,
             })
-            .Skip(offset)
-            .Take(limit)
+            .Skip(Offset)
+            .Take(Limit)
             .ToListAsync();
     }
 

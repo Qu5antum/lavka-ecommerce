@@ -63,11 +63,11 @@ public class OrderController : ControllerBase
 
     [Authorize(Roles = "Seller")]
     [HttpGet("Orders/Seller")]
-    public async Task<IActionResult> GetOrdersOfSeller(int limit = 50, int offset = 0)
+    public async Task<IActionResult> GetOrdersOfSeller([FromQuery] FilterRequest filterRequest, CancellationToken cancellationToken = default)
     {
-        Guid userId = _helper.GetUserId();
+        Guid sellerUserId = _helper.GetUserId();
 
-        var orders = await _service.GetOrdersOfSellerAsync(userId, limit, offset);
+        var orders = await _service.GetOrdersOfSellerAsync(sellerUserId, filterRequest, cancellationToken);
 
         return Ok(orders);
     }
