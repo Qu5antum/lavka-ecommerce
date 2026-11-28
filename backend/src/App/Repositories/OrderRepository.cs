@@ -9,7 +9,13 @@ namespace App.Repositories;
 
 public interface IOrderRepository : IBaseRepository<Order>
 {
-    Task<IEnumerable<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, int limit = 50, int offset = 0);
+    Task<IEnumerable<OrderResponseDto>> GetOrdersByUserIdAsync(
+        Guid userId, 
+        DateTime? FromDate, 
+        DateTime? ToDate, 
+        int Limit = 50, 
+        int Offset = 0, 
+        CancellationToken cancellationToken = default);
     Task<Order?> GetOrderWithItemsById(Guid orderId);
     Task<List<OrderResponseDto>> GetOrdersWithStatus(OrderStatus? status = null, int limit = 50, int offset = 0);
     Task<List<Order>> GetOrderWithDate(DateTime fromDate, DateTime toDate);
@@ -23,11 +29,25 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
 {
     private readonly AppDbContext _context = context;
 
-    public async Task<IEnumerable<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, int limit = 50, int offset = 0)
+    public async Task<IEnumerable<OrderResponseDto>> GetOrdersByUserIdAsync(
+        Guid userId, 
+        DateTime? FromDate, 
+        DateTime? ToDate, 
+        int Limit = 50, 
+        int Offset = 0, 
+        CancellationToken cancellationToken = default)
     {
-        return await _context.Orders
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IQueryable<Order> query = _context.Orders
+            .AsNoTracking()
+            .Where(o => o.userId == userId);
+
+        if (FromDate.HasValue) query = query.Where(o => o.CreatedAt >= FromDate.Value);
+        if (ToDate.HasValue) query = query.Where(o => o.CreatedAt <= ToDate.Value);
+
+        return await query
             .Include(o => o.orderItems)
-            .Where(o => o.userId == userId)
             .Select(o => new OrderResponseDto
             {
                 Id = o.Id,
@@ -49,8 +69,8 @@ public class OrderRepository(AppDbContext context) : BaseRepository<Order>(conte
                 CreatedAt = o.CreatedAt,
                 UpdatedAt = o.UpdatedAt
             })
-            .Skip(offset)
-            .Take(limit)
+            .Skip(Offset)
+            .Take(Limit)
             .ToListAsync();
     }
 

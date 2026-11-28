@@ -16,6 +16,8 @@ public interface IHelperService
     Task<Payment> GetPaymentOr404(Guid paymentId);
     Task<Review> GetReviewOr404(Guid reviewId);
     Task<Notification> GetNotificationOr404(Guid notificationId);
+    DateTime? DateTimeRoundToMinutes(DateTime? dt, int minutes = 5);
+    int ClampLimit(int limit);
 }
 public class HelperService : IHelperService
 {
@@ -172,4 +174,23 @@ public class HelperService : IHelperService
 
         return notification;
     }
+
+    public DateTime? DateTimeRoundToMinutes(DateTime? dt, int minutes = 5)
+    {
+        if (!dt.HasValue) return null;
+
+        var utc = dt.Value.ToUniversalTime();
+        
+        long ticks = utc.Ticks / TimeSpan.FromMinutes(minutes).Ticks * TimeSpan.FromMinutes(minutes).Ticks;
+
+        return new DateTime(ticks, DateTimeKind.Utc);
+    }
+
+    public int ClampLimit(int limit) => limit switch
+    {
+        <= 10 => 10,
+        <= 20 => 20,
+        <= 50 => 50,
+        _ => 100
+    };
 }

@@ -7,6 +7,7 @@ using App.Enum;
 using Microsoft.EntityFrameworkCore;
 using App.Services.Caching;
 using App.State;
+using App.Controllers;
 
 namespace App.Services;
 
@@ -14,7 +15,7 @@ namespace App.Services;
 public interface IOrderService
 {
     Task<OrderResponseDto> CreateOrderAsync(Guid userId);
-    Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, int limit = 50, int offset = 0);
+    Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default);
     Task<OrderResponseDto> GetOrderByUserIdAsync(Guid userId, Guid orderId);
     Task<bool> CancelOrderAsync(Guid userId, Guid orderId);
     Task<List<OrderResponseWithOutItemsDto>> GetOrdersOfSellerAsync(Guid userId, int limit = 50, int offset = 0);
@@ -289,13 +290,13 @@ public class OrderService : IOrderService
         }
     }
 
-    public async Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, int limit = 50, int offset = 0)
+    public async Task<List<OrderResponseDto>> GetOrdersByUserIdAsync(Guid userId, FilterRequest filterRequest, CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
         var cacheKey = GetOrdersCacheKeyByUser(userId);
 
-        var cachedOrder = await _cache.GetDataAsync<List<OrderResponseDto>>(cacheKey);
+        var cachedOrder = await _cache.GetDataAsync<List<OrderResponseDto>>(cacheKey, cancellationToken);
 
         if (cachedOrder is not null)
         {
@@ -303,7 +304,16 @@ public class OrderService : IOrderService
             return cachedOrder;
         } 
 
-        var orders = await _orderRepository.GetOrdersByUserIdAsync(userId, limit, offset);
+        DateTime? normalizedFrom = _helper.DateTimeRoundToMinutes(filterRequest.FromDate, 5);
+        DateTime? normalizedTo = _helper.DateTimeRoundToMinutes(filterRequest.ToDate, 5);
+
+        var orders = await _orderRepository.GetOrdersByUserIdAsync(
+            userId, 
+            normalizedFrom, 
+            normalizedTo, 
+            filterRequest.Limit, 
+            filterRequest.Offset,
+            cancellationToken);
 
         var result =  orders.Select(order => new OrderResponseDto
         {
@@ -327,7 +337,8 @@ public class OrderService : IOrderService
         await _cache.SetDataAsync(
             cacheKey,
             result,
-            TimeSpan.FromMinutes(5)
+            TimeSpan.FromMinutes(5),
+            cancellationToken
         );
 
         _logger.LogInformation("Successfull response of orders: {userId}", userId);

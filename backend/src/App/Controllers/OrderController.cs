@@ -32,11 +32,11 @@ public class OrderController : ControllerBase
     }
 
     [HttpGet("Orders")]
-    public async Task<IActionResult> GetOrdersOfUser(int limit = 50, int offset = 0)
+    public async Task<IActionResult> GetOrdersOfUser([FromQuery] FilterRequest filterRequest, CancellationToken cancellationToken = default)
     {
         Guid userId = _helper.GetUserId();
 
-        var orders = await _service.GetOrdersByUserIdAsync(userId, limit, offset);
+        var orders = await _service.GetOrdersByUserIdAsync(userId, filterRequest, cancellationToken);
 
         return Ok(orders);
     }
@@ -112,9 +112,9 @@ public class OrderController : ControllerBase
 
     [Authorize(Roles = "Moderator, Admin, Manager")]
     [HttpGet("User/{userId:guid}/Admin")]
-    public async Task<IActionResult> GetOrdersByUserId(Guid userId)
+    public async Task<IActionResult> GetOrdersByUserId(Guid userId, [FromQuery] FilterRequest filterRequest, CancellationToken cancellationToken = default)
     {
-        var orders = await _service.GetOrdersByUserIdAsync(userId);
+        var orders = await _service.GetOrdersByUserIdAsync(userId, filterRequest, cancellationToken);
 
         return Ok(orders);
     }
