@@ -9,16 +9,11 @@ using App.Models;
 using App.Exceptions;
 using App.DTOs;
 using App.Enum;
-using System.Data.Common;
-using FluentAssertions.Specialized;
-using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.EntityFrameworkCore;
 
 
 public class OrderServiceTests
 {
     private readonly Mock<IOrderRepository> _orderRepositoryMock;
-    private readonly Mock<IOrderItemRepository> _orderItemRepositoryMock;
     private readonly Mock<ICartRepository> _cartRepositoryMock;
     private readonly Mock<IProductRepository> _productRepositoryMock;
     private readonly Mock<ISellerProfileRepository> _sellerProfileRepositoryMock;
@@ -32,7 +27,6 @@ public class OrderServiceTests
     public OrderServiceTests()
     {
         _orderRepositoryMock = new Mock<IOrderRepository>();
-        _orderItemRepositoryMock = new Mock<IOrderItemRepository>();
         _cartRepositoryMock = new Mock<ICartRepository>();
         _productRepositoryMock = new Mock<IProductRepository>();
         _sellerProfileRepositoryMock = new Mock<ISellerProfileRepository>();
@@ -44,7 +38,6 @@ public class OrderServiceTests
 
         _orderService = new OrderService(
             _orderRepositoryMock.Object,
-            _orderItemRepositoryMock.Object,
             _cartRepositoryMock.Object,
             _productRepositoryMock.Object,
             _sellerProfileRepositoryMock.Object,
@@ -929,6 +922,16 @@ public class OrderServiceTests
     public async Task GetOrdersForAdminAsync_WhenDataIsInCache_ReturnsCachedOrdersWithoutHittingRepository()
     {
         var status = OrderStatus.Paid;
+        var filterRequest = new FilterRequest
+        {
+            FromDate = new DateTime(2026, 10, 1, 10, 0, 0),
+            ToDate = new DateTime(2026, 10, 20, 18, 0, 0),
+            Limit = 50,
+            Offset = 0
+        };
+
+        var expectedCacheKey =
+            $"orders:status={status}:from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:limit=50:offset=0";
 
         var cachedOrders = new List<OrderResponseDto>
         {
@@ -953,27 +956,58 @@ public class OrderServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>($"orders:{status}"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey))
             .ReturnsAsync(cachedOrders);
 
-        var result = await _orderService.GetOrdersForAdminAsync(status);
+        var result = await _orderService.GetOrdersForAdminAsync(filterRequest, status);
 
         result.Should().NotBeNull();
         result.Should().BeEquivalentTo(cachedOrders);
 
-        _orderRepositoryMock.Verify(r => r.GetOrdersWithStatus(It.IsAny<OrderStatus?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<List<OrderResponseDto>>(), It.IsAny<TimeSpan>()), Times.Never);
+        _orderRepositoryMock.Verify(r => r.GetOrdersWithStatus(
+            It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<OrderStatus?>(),
+            It.IsAny<int>(),
+            It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+        _cacheMock.Verify(c => c.SetDataAsync(
+            It.IsAny<string>(),
+            It.IsAny<List<OrderResponseDto>>(),
+            It.IsAny<TimeSpan>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetOrdersForAdminAsync_WhenCacheMiss_FetchesFromRepositoryAndCaches()
+    public async Task GetOrdersForAdminAsync_WhenCacheMiss_NormalizesParamsFetchesFromRepositoryMapsAndCaches()
     {
-        var cachedOrders = new List<OrderResponseDto>
+        var rawFromDate = new DateTime(2026, 10, 1, 12, 34, 56);
+        var rawToDate = new DateTime(2026, 10, 20, 15, 43, 21);
+        var normalizedFrom = new DateTime(2026, 10, 1, 12, 35, 0);
+        var normalizedTo = new DateTime(2026, 10, 20, 15, 45, 0);
+
+        var filterRequest = new FilterRequest
+        {
+            FromDate = rawFromDate,
+            ToDate = rawToDate,
+            Limit = 100,
+            Offset = 10
+        };
+
+        var expectedCacheKey =
+            $"orders:status=all:from={rawFromDate.Ticks}:to={rawToDate.Ticks}:limit=100:offset=10";
+
+        var orderId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+        var itemId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+
+        var repoOrders = new List<OrderResponseDto>
         {
             new OrderResponseDto
             {
-                Id = Guid.NewGuid(),
-                userId = Guid.NewGuid(),
+                Id = orderId,
+                userId = userId,
                 TotalAmount = 1500,
                 status = OrderStatus.Paid,
                 CreatedAt = DateTime.UtcNow,
@@ -981,8 +1015,9 @@ public class OrderServiceTests
                 {
                     new OrderItemResponseDto
                     {
-                        Id = Guid.NewGuid(),
-                        productId = Guid.NewGuid(),
+                        Id = itemId,
+                        orderId = orderId,
+                        productId = productId,
                         ProductName = "Test Product",
                         Price = 1500,
                         Quantity = 1
@@ -991,127 +1026,48 @@ public class OrderServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>("orders:all"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey))
             .ReturnsAsync((List<OrderResponseDto>?)null);
 
-        _orderRepositoryMock.Setup(r => r.GetOrdersWithStatus())
-            .ReturnsAsync(cachedOrders);
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawFromDate, 5))
+            .Returns(normalizedFrom);
 
-        var result = await _orderService.GetOrdersForAdminAsync();
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawToDate, 5))
+            .Returns(normalizedTo);
+
+        _helper.Setup(h => h.ClampLimit(100))
+            .Returns(50);
+
+        _orderRepositoryMock.Setup(r => r.GetOrdersWithStatus(
+                normalizedFrom,
+                normalizedTo,
+                null,
+                50,
+                10,
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(repoOrders);
+
+        var result = await _orderService.GetOrdersForAdminAsync(filterRequest);
 
         result.Should().NotBeNull();
         result.Should().HaveCount(1);
+        result.First().Id.Should().Be(orderId);
         result.First().TotalAmount.Should().Be(1500);
+        result.First().orderItems.Should().HaveCount(1);
         result.First().orderItems.First().ProductName.Should().Be("Test Product");
 
-        _orderRepositoryMock.Verify(r => r.GetOrdersWithStatus(), Times.Once);
+        _orderRepositoryMock.Verify(r => r.GetOrdersWithStatus(
+            normalizedFrom,
+            normalizedTo,
+            null,
+            50,
+            10,
+            It.IsAny<CancellationToken>()), Times.Once);
 
         _cacheMock.Verify(c => c.SetDataAsync(
-            "orders:all",
-            It.Is<List<OrderResponseDto>>(list => list.Count == 1),
+            expectedCacheKey,
+            It.Is<List<OrderResponseDto>>(list => list.Count == 1 && list[0].Id == orderId),
             TimeSpan.FromMinutes(5)
         ), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetOrderAdminAsync_WhenDataIsInCache_ReturnsCachedOrderWithoutHittingRepository()
-    {
-        var orderId = Guid.NewGuid();
-
-        var cachedOrder = new OrderResponseDto
-        {
-            Id = orderId,
-            userId = Guid.NewGuid(),
-            TotalAmount = 2500,
-            status = OrderStatus.Paid,
-            CreatedAt = DateTime.UtcNow,
-            orderItems = new List<OrderItemResponseDto>
-            {
-                new OrderItemResponseDto
-                {
-                    Id = Guid.NewGuid(),
-                    orderId = orderId,
-                    productId = Guid.NewGuid(),
-                    ProductName = "Test Product",
-                    Price = 2500,
-                    Quantity = 1
-                }
-            }
-        };
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseDto>($"orders:{orderId}"))
-            .ReturnsAsync(cachedOrder);
-
-        var result = await _orderService.GetOrderAdminAsync(orderId);
-
-        result.Should().NotBeNull();
-        result.Should().BeEquivalentTo(cachedOrder);
-
-        _orderRepositoryMock.Verify(r => r.GetOrderWithItemsById(It.IsAny<Guid>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<OrderResponseDto>(), It.IsAny<TimeSpan>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetOrderAdminAsync_WhenCacheMissAndOrderExists_FetchesFromRepositoryMapsAndCaches()
-    {
-        var orderId = Guid.NewGuid();
-
-        var dbOrder = OrderTestHelper.CreateTestOrder(
-            Id: orderId,
-            userId: Guid.NewGuid(),
-            TotalAmount: 5000,
-            status: OrderStatus.Processing
-        );
-
-        var dbOrderItem = OrderItemTestHelper.CreateTestOrderItem(
-            orderId: orderId,
-            ProductName: "Gaming Console",
-            Price: 2500,
-            Quantity: 2
-        );
-        dbOrder.orderItems = new List<OrderItem> { dbOrderItem };
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseDto>($"orders:{orderId}"))
-            .ReturnsAsync((OrderResponseDto?)null);
-
-        _orderRepositoryMock.Setup(r => r.GetOrderWithItemsById(orderId))
-            .ReturnsAsync(dbOrder);
-
-        var result = await _orderService.GetOrderAdminAsync(orderId);
-
-        result.Should().NotBeNull();
-        result.Id.Should().Be(orderId);
-        result.TotalAmount.Should().Be(5000);
-        result.status.Should().Be(OrderStatus.Processing);
-        result.orderItems.Should().HaveCount(1);
-        result.orderItems.First().ProductName.Should().Be("Gaming Console");
-
-        _orderRepositoryMock.Verify(r => r.GetOrderWithItemsById(orderId), Times.Once);
-
-        _cacheMock.Verify(c => c.SetDataAsync(
-            $"orders:{orderId}",
-            It.Is<OrderResponseDto>(dto => dto.Id == orderId && dto.TotalAmount == 5000),
-            TimeSpan.FromMinutes(5)
-        ), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetOrderAdminAsync_WhenOrderNotFound_ThrowsNotFoundException()
-    {
-        var orderId = Guid.NewGuid();
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseDto>($"orders:{orderId}"))
-            .ReturnsAsync((OrderResponseDto?)null);
-
-        _orderRepositoryMock.Setup(r => r.GetOrderWithItemsById(orderId))
-            .ReturnsAsync((Order?)null);
-
-        Func<Task> action = async () => await _orderService.GetOrderAdminAsync(orderId);
-
-        await action.Should().ThrowAsync<NotFoundException>()
-            .WithMessage("Order not found");
-
-        _orderRepositoryMock.Verify(r => r.GetOrderWithItemsById(orderId), Times.Once);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<OrderResponseDto>(), It.IsAny<TimeSpan>()), Times.Never);
     }
 }
