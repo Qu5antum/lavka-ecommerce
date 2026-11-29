@@ -478,17 +478,17 @@ public class PaymentServiceTests
     [Fact]
     public async Task GetPaymentsAdminAsync_WhenDataIsInCache_ReturnsCachedPaymentsWithoutHittingRepository()
     {
-        var status = PaymentStatus.Succeeded;
         var filterRequest = new FilterRequest
         {
-            FromDate = new DateTime(2026, 10, 1, 10, 0, 0),
-            ToDate = new DateTime(2026, 10, 20, 18, 0, 0),
-            Limit = 50,
-            Offset = 0
+            FromDate = new DateTime(2026, 10, 1, 12, 34, 56),
+            ToDate = new DateTime(2026, 10, 20, 15, 43, 21),
+            Limit = 100,
+            Offset = 10
         };
 
+        PaymentStatus? status = null;
         var expectedCacheKey =
-            $"payments:from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:status={status}:limit=50:offset=0";
+            $"payments:status::from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:limit=100:offset=10";
 
         var cachedPayments = new List<PaymentResponseDto>
         {
@@ -503,7 +503,7 @@ public class PaymentServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey))
+        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey, It.IsAny<CancellationToken>()))
             .ReturnsAsync(cachedPayments);
 
         var result = await _paymentService.GetPaymentsAdminAsync(filterRequest, status);
@@ -522,7 +522,8 @@ public class PaymentServiceTests
         _cacheMock.Verify(c => c.SetDataAsync(
             It.IsAny<string>(),
             It.IsAny<List<PaymentResponseDto>>(),
-            It.IsAny<TimeSpan>()), Times.Never);
+            It.IsAny<TimeSpan?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -542,7 +543,7 @@ public class PaymentServiceTests
         };
 
         var expectedCacheKey =
-            $"payments:from={rawFromDate.Ticks}:to={rawToDate.Ticks}:status=null:limit=100:offset=10";
+            $"payments:status::from={rawFromDate.Ticks}:to={rawToDate.Ticks}:limit=100:offset=10";
 
         var paymentId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
@@ -563,7 +564,7 @@ public class PaymentServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey))
+        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey, It.IsAny<CancellationToken>()))
             .ReturnsAsync((List<PaymentResponseDto>?)null);
 
         _helper.Setup(h => h.DateTimeRoundToMinutes(rawFromDate, 5))
@@ -613,7 +614,8 @@ public class PaymentServiceTests
         _cacheMock.Verify(c => c.SetDataAsync(
             expectedCacheKey,
             It.Is<List<PaymentResponseDto>>(list => list.Count == 1 && list[0].Id == paymentId),
-            TimeSpan.FromMinutes(5)
+            TimeSpan.FromMinutes(5),
+            It.IsAny<CancellationToken>()
         ), Times.Once);
     }
 

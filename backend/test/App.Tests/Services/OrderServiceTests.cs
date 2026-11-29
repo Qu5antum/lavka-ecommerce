@@ -940,17 +940,17 @@ public class OrderServiceTests
     [Fact]
     public async Task GetOrdersForAdminAsync_WhenDataIsInCache_ReturnsCachedOrdersWithoutHittingRepository()
     {
-        var status = OrderStatus.Paid;
         var filterRequest = new FilterRequest
         {
-            FromDate = new DateTime(2026, 10, 1, 10, 0, 0),
-            ToDate = new DateTime(2026, 10, 20, 18, 0, 0),
-            Limit = 50,
-            Offset = 0
+            FromDate = new DateTime(2026, 10, 1, 12, 34, 56),
+            ToDate = new DateTime(2026, 10, 20, 15, 43, 21),
+            Limit = 100,
+            Offset = 10
         };
 
+        OrderStatus? status = null;
         var expectedCacheKey =
-            $"orders:status={status}:from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:limit=50:offset=0";
+            $"orders:status::from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:limit=100:offset=10";
 
         var cachedOrders = new List<OrderResponseDto>
         {
@@ -975,7 +975,7 @@ public class OrderServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey, It.IsAny<CancellationToken>()))
             .ReturnsAsync(cachedOrders);
 
         var result = await _orderService.GetOrdersForAdminAsync(filterRequest, status);
@@ -994,7 +994,8 @@ public class OrderServiceTests
         _cacheMock.Verify(c => c.SetDataAsync(
             It.IsAny<string>(),
             It.IsAny<List<OrderResponseDto>>(),
-            It.IsAny<TimeSpan>()), Times.Never);
+            It.IsAny<TimeSpan?>(),
+            It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -1014,7 +1015,7 @@ public class OrderServiceTests
         };
 
         var expectedCacheKey =
-            $"orders:status=all:from={rawFromDate.Ticks}:to={rawToDate.Ticks}:limit=100:offset=10";
+            $"orders:status::from={rawFromDate.Ticks}:to={rawToDate.Ticks}:limit=100:offset=10";
 
         var orderId = Guid.NewGuid();
         var userId = Guid.NewGuid();
@@ -1045,7 +1046,7 @@ public class OrderServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseDto>>(expectedCacheKey, It.IsAny<CancellationToken>()))
             .ReturnsAsync((List<OrderResponseDto>?)null);
 
         _helper.Setup(h => h.DateTimeRoundToMinutes(rawFromDate, 5))
@@ -1086,7 +1087,8 @@ public class OrderServiceTests
         _cacheMock.Verify(c => c.SetDataAsync(
             expectedCacheKey,
             It.Is<List<OrderResponseDto>>(list => list.Count == 1 && list[0].Id == orderId),
-            TimeSpan.FromMinutes(5)
+            TimeSpan.FromMinutes(5),
+            It.IsAny<CancellationToken>()
         ), Times.Once);
     }
 }
