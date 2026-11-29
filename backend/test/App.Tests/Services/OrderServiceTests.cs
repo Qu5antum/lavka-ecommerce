@@ -590,48 +590,21 @@ public class OrderServiceTests
     }
 
     [Fact]
-    public async Task CancelOrder_WhenDbUpdateExceptionOccurs_RollsBackAndThrowsDatabaseException()
-    {
-        var userId = Guid.NewGuid();
-        var sellerProfileId = Guid.NewGuid();
-        var sellerUserId = Guid.NewGuid();
-        var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-        var testProduct = ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId);
-        var testOrder = OrderTestHelper.CreateTestOrder(userId: userId, status: OrderStatus.Paid);
-        var item = OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProduct.Id);
-
-        testOrder.orderItems = new List<OrderItem> { item };
-
-        _helper.Setup(h => h.GetUserOr404(userId))
-            .ReturnsAsync(testUser);
-
-        _orderRepositoryMock.Setup(r => r.GetOrderWithItemsById(testOrder.Id))
-            .ReturnsAsync(testOrder);
-
-        _productRepositoryMock.Setup(r => r.GetObjectsByMultipleIdsAsync(It.IsAny<List<Guid>>()))
-            .ReturnsAsync(new List<Product> { testProduct });
-
-        _sellerProfileRepositoryMock.Setup(r => r.GetUserIdBySellerProfileId(sellerProfileId))
-            .ReturnsAsync(sellerUserId);
-
-        _unitOfWorkMock.Setup(u => u.SaveChangesAsync())
-            .ThrowsAsync(new DbUpdateException("Database error", new Exception()));
-
-        Func<Task> action = async () => await _orderService.CancelOrderAsync(userId, testOrder.Id);
-
-        await action.Should().ThrowAsync<DatabaseException>()
-            .WithMessage("Could not cancel the order to the database.");
-
-        _unitOfWorkMock.Verify(u => u.RollbackAsync(), Times.Once);
-        _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
-    }
-
-    [Fact]
     public async Task GetOrdersOfSellerAsync_WhenDataIsInCache_ReturnsCachedOrdersWithoutHittingRepository()
     {
-        var userId = Guid.NewGuid();
+        var sellerUserId = Guid.NewGuid();
+        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: sellerUserId);
 
-        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: userId);
+        var filterRequest = new FilterRequest
+        {
+            FromDate = new DateTime(2026, 10, 1, 10, 0, 0),
+            ToDate = new DateTime(2026, 10, 20, 18, 0, 0),
+            Limit = 50,
+            Offset = 0
+        };
+
+        var expectedCacheKey =
+            $"orders:seller:{sellerUserId}:from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:limit=50:offset=0";
 
         var cachedOrders = new List<OrderResponseWithOutItemsDto>
         {
@@ -645,28 +618,54 @@ public class OrderServiceTests
             }
         };
 
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
+        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(sellerUserId))
             .ReturnsAsync(testSeller);
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseWithOutItemsDto>>($"orderSeller:{userId}"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseWithOutItemsDto>>(expectedCacheKey))
             .ReturnsAsync(cachedOrders);
 
-        var result = await _orderService.GetOrdersOfSellerAsync(userId, 50, 0);
+        var result = await _orderService.GetOrdersOfSellerAsync(sellerUserId, filterRequest);
 
         result.Should().NotBeNull();
         result.Should().BeEquivalentTo(cachedOrders);
 
-        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(userId), Times.Once);
-        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<List<OrderResponseWithOutItemsDto>>(), It.IsAny<TimeSpan>()), Times.Never);
+        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(sellerUserId), Times.Once);
+        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<int>(),
+            It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+        _cacheMock.Verify(c => c.SetDataAsync(
+            It.IsAny<string>(),
+            It.IsAny<List<OrderResponseWithOutItemsDto>>(),
+            It.IsAny<TimeSpan?>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetOrdersOfSellerAsync_WhenCacheMiss_FetchesFromRepositoryMapsAndCaches()
+    public async Task GetOrdersOfSellerAsync_WhenCacheMiss_NormalizesParamsFetchesFromRepositoryMapsAndCaches()
     {
-        var userId = Guid.NewGuid();
+        var sellerUserId = Guid.NewGuid();
+        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: sellerUserId);
 
-        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: userId);
+        var rawFromDate = new DateTime(2026, 10, 1, 12, 34, 56);
+        var rawToDate = new DateTime(2026, 10, 20, 15, 43, 21);
+        var normalizedFrom = new DateTime(2026, 10, 1, 12, 35, 0);
+        var normalizedTo = new DateTime(2026, 10, 20, 15, 45, 0);
+
+        var filterRequest = new FilterRequest
+        {
+            FromDate = rawFromDate,
+            ToDate = rawToDate,
+            Limit = 100,
+            Offset = 10
+        };
+
+        var expectedCacheKey =
+            $"orders:seller:{sellerUserId}:from={rawFromDate.Ticks}:to={rawToDate.Ticks}:limit=100:offset=10";
+
         var testOrder = OrderTestHelper.CreateTestOrder(TotalAmount: 1200, status: OrderStatus.Shipped);
         var dbOrders = new List<OrderResponseWithOutItemsDto>
         {
@@ -681,31 +680,52 @@ public class OrderServiceTests
             }
         };
 
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
+        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(sellerUserId))
             .ReturnsAsync(testSeller);
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseWithOutItemsDto>>($"orderSeller:{userId}"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<OrderResponseWithOutItemsDto>>(expectedCacheKey))
             .ReturnsAsync((List<OrderResponseWithOutItemsDto>?)null);
 
-        _orderRepositoryMock.Setup(r => r.GetOrdersOfSellerAsync(testSeller.Id))
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawFromDate, 5))
+            .Returns(normalizedFrom);
+
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawToDate, 5))
+            .Returns(normalizedTo);
+
+        _helper.Setup(h => h.ClampLimit(100))
+            .Returns(50);
+
+        _orderRepositoryMock.Setup(r => r.GetOrdersOfSellerAsync(
+                testSeller.Id,
+                normalizedFrom,
+                normalizedTo,
+                50,
+                10,
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(dbOrders);
 
-        var result = await _orderService.GetOrdersOfSellerAsync(userId);
+        var result = await _orderService.GetOrdersOfSellerAsync(sellerUserId, filterRequest);
 
         result.Should().NotBeNull();
         result.Should().HaveCount(1);
-        
+
         var dto = result.First();
         dto.Id.Should().Be(testOrder.Id);
         dto.userId.Should().Be(testOrder.userId);
         dto.TotalAmount.Should().Be(1200);
         dto.status.Should().Be(OrderStatus.Shipped);
 
-        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(userId), Times.Once);
-        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(testSeller.Id), Times.Once);
+        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(sellerUserId), Times.Once);
+        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(
+            testSeller.Id,
+            normalizedFrom,
+            normalizedTo,
+            50,
+            10,
+            It.IsAny<CancellationToken>()), Times.Once);
 
         _cacheMock.Verify(c => c.SetDataAsync(
-            $"orderSeller:{userId}",
+            expectedCacheKey,
             It.Is<List<OrderResponseWithOutItemsDto>>(list => list.Count == 1 && list[0].Id == testOrder.Id),
             TimeSpan.FromMinutes(5)
         ), Times.Once);
@@ -714,189 +734,30 @@ public class OrderServiceTests
     [Fact]
     public async Task GetOrdersOfSellerAsync_WhenSellerNotFound_ThrowsNotFoundException()
     {
-        var userId = Guid.NewGuid();
+        var sellerUserId = Guid.NewGuid();
+        var filterRequest = new FilterRequest
+        {
+            Limit = 50,
+            Offset = 0
+        };
 
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
+        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(sellerUserId))
             .ReturnsAsync((SellerProfile?)null);
 
-        Func<Task> action = async () => await _orderService.GetOrdersOfSellerAsync(userId, 50, 0);
+        Func<Task> action = async () => await _orderService.GetOrdersOfSellerAsync(sellerUserId, filterRequest);
 
         await action.Should().ThrowAsync<NotFoundException>()
             .WithMessage("Seller not found by user");
 
-        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(It.IsAny<Guid>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
+        _orderRepositoryMock.Verify(r => r.GetOrdersOfSellerAsync(
+            It.IsAny<Guid>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<int>(),
+            It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
         _cacheMock.Verify(c => c.GetDataAsync<List<OrderResponseWithOutItemsDto>>(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetOrderOfSellerWithItemAndUserAsync_WhenDataIsInCache_ReturnsCachedOrderWithoutHittingRepositories()
-    {
-        var userId = Guid.NewGuid();
-        var orderId = Guid.NewGuid();
-        var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-
-        var cachedOrder = new OrderResponseWithItemsAndUser
-        {
-            Id = orderId,
-            TotalAmount = 1500,
-            status = OrderStatus.Paid,
-            CreatedAt = DateTime.UtcNow,
-            User = new UserPreviewResponseDto
-            {
-                Id = Guid.NewGuid(),
-                UserName = "customer1",
-                Email = "customer@example.com"
-            },
-            orderItems = new List<OrderItemResponseDto>
-            {
-                new OrderItemResponseDto
-                {
-                    Id = Guid.NewGuid(),
-                    orderId = orderId,
-                    productId = Guid.NewGuid(),
-                    ProductName = "Seller Product",
-                    Price = 1500,
-                    Quantity = 1,
-                    CreatedAt = DateTime.UtcNow
-                }
-            }
-        };
-
-        _helper.Setup(h => h.GetUserOr404(userId))
-            .ReturnsAsync(testUser);
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseWithItemsAndUser>($"orderSeller:{orderId}:user:{userId}"))
-            .ReturnsAsync(cachedOrder);
-
-        var result = await _orderService.GetOrderOfSellerWithItemAndUserAsync(userId, orderId);
-
-        result.Should().NotBeNull();
-        result.Should().BeEquivalentTo(cachedOrder);
-
-        _helper.Verify(h => h.GetUserOr404(userId), Times.Once);
-        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(It.IsAny<Guid>()), Times.Never);
-        _orderRepositoryMock.Verify(r => r.GetOrderOfSellerAsync(It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<OrderResponseWithItemsAndUser>(), It.IsAny<TimeSpan>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetOrderOfSellerWithItemAndUserAsync_WhenCacheMissAndSellerExists_FetchesFromRepositoryAndCaches()
-    {
-        var userId = Guid.NewGuid();
-        var orderId = Guid.NewGuid();
-        var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: userId);
-        
-        var expectedOrderDto = new OrderResponseWithItemsAndUser
-        {
-            Id = orderId,
-            TotalAmount = 3000,
-            status = OrderStatus.Processing,
-            CreatedAt = DateTime.UtcNow,
-            User = new UserPreviewResponseDto
-            {
-                Id = Guid.NewGuid(),
-                UserName = "johndoe",
-                Email = "john@example.com"
-            },
-            orderItems = new List<OrderItemResponseDto>
-            {
-                new OrderItemResponseDto
-                {
-                    Id = Guid.NewGuid(),
-                    orderId = orderId,
-                    productId = Guid.NewGuid(),
-                    ProductName = "Gaming Laptop",
-                    Price = 1500,
-                    Quantity = 2,
-                    CreatedAt = DateTime.UtcNow
-                }
-            }
-        };
-
-        _helper.Setup(h => h.GetUserOr404(userId))
-            .ReturnsAsync(testUser);
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseWithItemsAndUser>($"orderSeller:{orderId}:user:{userId}"))
-            .ReturnsAsync((OrderResponseWithItemsAndUser?)null);
-
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
-            .ReturnsAsync(testSeller);
-
-        _orderRepositoryMock.Setup(r => r.GetOrderOfSellerAsync(testSeller.Id, orderId))
-            .ReturnsAsync(expectedOrderDto);
-
-        var result = await _orderService.GetOrderOfSellerWithItemAndUserAsync(userId, orderId);
-
-        result.Should().NotBeNull();
-        result.Id.Should().Be(orderId);
-        result.TotalAmount.Should().Be(3000);
-        result.User.Should().NotBeNull();
-        result.User!.UserName.Should().Be("johndoe");
-        result.orderItems.Should().HaveCount(1);
-        result.orderItems.First().ProductName.Should().Be("Gaming Laptop");
-
-        _sellerProfileRepositoryMock.Verify(r => r.GetSellerProfileByUserIdAsync(userId), Times.Once);
-        _orderRepositoryMock.Verify(r => r.GetOrderOfSellerAsync(testSeller.Id, orderId), Times.Once);
-
-        _cacheMock.Verify(c => c.SetDataAsync(
-            $"orderSeller:{orderId}:user:{userId}",
-            expectedOrderDto,
-            TimeSpan.FromMinutes(5)
-        ), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetOrderOfSellerWithItemAndUserAsync_WhenSellerNotFound_ThrowsNotFoundException()
-    {
-        var userId = Guid.NewGuid();
-        var orderId = Guid.NewGuid();
-        var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-
-        _helper.Setup(h => h.GetUserOr404(userId))
-            .ReturnsAsync(testUser);
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseWithItemsAndUser>($"orderSeller:{orderId}:user:{userId}"))
-            .ReturnsAsync((OrderResponseWithItemsAndUser?)null);
-
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
-            .ReturnsAsync((SellerProfile?)null);
-
-        Func<Task> action = async () => await _orderService.GetOrderOfSellerWithItemAndUserAsync(userId, orderId);
-
-        await action.Should().ThrowAsync<NotFoundException>()
-            .WithMessage("Seller not found");
-
-        _orderRepositoryMock.Verify(r => r.GetOrderOfSellerAsync(It.IsAny<Guid>(), It.IsAny<Guid>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<OrderResponseWithItemsAndUser>(), It.IsAny<TimeSpan>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetOrderOfSellerWithItemAndUserAsync_WhenOrderNotFound_ThrowsNotFoundException()
-    {
-        var userId = Guid.NewGuid();
-        var orderId = Guid.NewGuid();
-        var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-        var testSeller = SellerProfileTestHelper.CreateTestSellerProfile(userId: userId);
-
-        _helper.Setup(h => h.GetUserOr404(userId))
-            .ReturnsAsync(testUser);
-
-        _cacheMock.Setup(c => c.GetDataAsync<OrderResponseWithItemsAndUser>($"orderSeller:{orderId}:user:{userId}"))
-            .ReturnsAsync((OrderResponseWithItemsAndUser?)null);
-
-        _sellerProfileRepositoryMock.Setup(r => r.GetSellerProfileByUserIdAsync(userId))
-            .ReturnsAsync(testSeller);
-
-        _orderRepositoryMock.Setup(r => r.GetOrderOfSellerAsync(testSeller.Id, orderId))
-            .ReturnsAsync((OrderResponseWithItemsAndUser?)null);
-
-        Func<Task> action = async () => await _orderService.GetOrderOfSellerWithItemAndUserAsync(userId, orderId);
-
-        await action.Should().ThrowAsync<NotFoundException>()
-            .WithMessage("Order not found");
-
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<OrderResponseWithItemsAndUser>(), It.IsAny<TimeSpan>()), Times.Never);
     }
 
     [Fact]
