@@ -49,7 +49,7 @@ public class OrderServiceTests
         );
     }
 
-    [Fact]
+   [Fact]
     public async Task CreateOrder_SuccessfullResponse_CreatingOrder()
     {
         var Id = Guid.NewGuid();
@@ -65,7 +65,6 @@ public class OrderServiceTests
         {
             Id = Id,
             UserId = testUser.Id,
-
             Items = new List<CartItem>
             {
                 new CartItem
@@ -103,7 +102,6 @@ public class OrderServiceTests
         result.orderItems.Should().HaveCount(2);
 
         _orderRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Order>()), Times.Once);
-
         _cartRepositoryMock.Verify(r => r.ClearCartAsync(It.IsAny<Guid>()), Times.Once);
 
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == testUser.Id)), Times.Once);
@@ -113,7 +111,11 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Exactly(16));
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(6));
+
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(testUser.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(sellerId, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -133,23 +135,21 @@ public class OrderServiceTests
             .WithMessage("Cart not found");
 
         _orderRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Order>()), Times.Never);
-
         _cartRepositoryMock.Verify(r => r.ClearCartAsync(It.IsAny<Guid>()), Times.Never);
-
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == testUser.Id)), Times.Never);
 
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task CreateOrder_IfCartIsEmpty_ThrowsBadRequestException()
     {
         var testUser = AuthTestHelper.CreateTestUser();
-
         var testCart = CartTestHelper.CreateTestHelper(UserId: testUser.Id);
 
         _helper.Setup(h => h.GetUserOr404(testUser.Id))
@@ -164,16 +164,15 @@ public class OrderServiceTests
             .WithMessage("Cart can't be empty");
 
         _orderRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Order>()), Times.Never);
-
         _cartRepositoryMock.Verify(r => r.ClearCartAsync(It.IsAny<Guid>()), Times.Never);
-
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == testUser.Id)), Times.Never);
 
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);    
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -192,7 +191,6 @@ public class OrderServiceTests
         {
             Id = Id,
             UserId = testUser.Id,
-
             Items = new List<CartItem>
             {
                 new CartItem
@@ -221,23 +219,22 @@ public class OrderServiceTests
 
         _sellerProfileRepositoryMock.Setup(r => r.GetUserIdBySellerProfileId(sellerId))
             .ReturnsAsync(sellerId);
-        
+
         Func<Task> action = async () => await _orderService.CreateOrderAsync(testUser.Id);
 
         await action.Should().ThrowAsync<BadRequestException>()
             .WithMessage($"Not enough stock for product {testProducts[0].Name}. Available: {testProducts[0].Stock}, requested: {testCartWithItems.Items[0].Quantity}");
 
         _orderRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Order>()), Times.Never);
-
         _cartRepositoryMock.Verify(r => r.ClearCartAsync(It.IsAny<Guid>()), Times.Never);
-
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == testUser.Id)), Times.Never);
 
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never); 
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -440,7 +437,7 @@ public class OrderServiceTests
 
         result.Should().BeTrue();
         testOrder.status.Should().Be(OrderStatus.Cancelled);
-        testProduct.Stock.Should().Be(12); 
+        testProduct.Stock.Should().Be(12);
 
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Notification>()), Times.Exactly(2));
 
@@ -448,7 +445,11 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Exactly(7));
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
+
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(testUser.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(sellerUserId, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -470,7 +471,10 @@ public class OrderServiceTests
             .WithMessage("Order not found");
 
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -501,7 +505,6 @@ public class OrderServiceTests
     {
         var userId = Guid.NewGuid();
         var testUser = AuthTestHelper.CreateTestUser(Id: userId);
-        
         var testOrder = OrderTestHelper.CreateTestOrder(userId: userId, status: OrderStatus.Shipped);
 
         _helper.Setup(h => h.GetUserOr404(userId))
@@ -558,7 +561,7 @@ public class OrderServiceTests
         var testProduct = ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId);
         var testOrder = OrderTestHelper.CreateTestOrder(userId: userId, status: OrderStatus.Pending);
         var item = OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProduct.Id);
-        
+
         testOrder.orderItems = new List<OrderItem> { item };
 
         _helper.Setup(h => h.GetUserOr404(userId))
@@ -783,7 +786,7 @@ public class OrderServiceTests
 
         _orderRepositoryMock.Setup(r => r.GetOrderWithItemsById(testOrder.Id))
             .ReturnsAsync(testOrder);
-        
+
         _productRepositoryMock.Setup(r => r.GetObjectsByMultipleIdsAsync(It.IsAny<List<Guid>>()))
             .ReturnsAsync(testProducts);
 
@@ -801,12 +804,16 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
+
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
     public async Task UpdateOrderStatus_IfOrderNotNotFound_ThrowsNotFoundException()
     {
-        var userId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
 
         var updateOrderStatusDto = new UpdateOrderStatusDto
@@ -830,7 +837,10 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -863,7 +873,10 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -875,16 +888,16 @@ public class OrderServiceTests
 
         var testProducts = new List<Product>
         {
-            ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId),
-            ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId)
+            ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId, Stock: 10),
+            ProductTestHelper.CreateTestProduct(SellerProfileId: sellerProfileId, Stock: 5)
         };
 
         var testOrder = OrderTestHelper.CreateTestOrder(userId: testUser.Id, status: OrderStatus.Paid);
 
         var testOrderItems = new List<OrderItem>
         {
-            OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProducts[0].Id),
-            OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProducts[1].Id)
+            OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProducts[0].Id, Quantity: 2),
+            OrderItemTestHelper.CreateTestOrderItem(orderId: testOrder.Id, productId: testProducts[1].Id, Quantity: 1)
         };
 
         testOrder.orderItems = testOrderItems;
@@ -896,7 +909,7 @@ public class OrderServiceTests
 
         _orderRepositoryMock.Setup(r => r.GetOrderWithItemsById(testOrder.Id))
             .ReturnsAsync(testOrder);
-        
+
         _productRepositoryMock.Setup(r => r.GetObjectsByMultipleIdsAsync(It.IsAny<List<Guid>>()))
             .ReturnsAsync(testProducts);
 
@@ -907,6 +920,8 @@ public class OrderServiceTests
 
         result.Should().BeTrue();
         testOrder.status.Should().Be(OrderStatus.Cancelled);
+        testProducts[0].Stock.Should().Be(12);
+        testProducts[1].Stock.Should().Be(6);
 
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == testUser.Id)), Times.Once);
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.Is<Notification>(n => n.UserId == sellerUserId)), Times.Once);
@@ -915,7 +930,11 @@ public class OrderServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Exactly(15));
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(7));
+
+        _cacheMock.Verify(c => c.InvalidateUserOrdersAsync(testUser.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.InvalidateSellerOrdersAsync(sellerUserId, It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.InvalidateOrdersWithStatusAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]

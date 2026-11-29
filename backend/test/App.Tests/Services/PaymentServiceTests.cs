@@ -63,12 +63,13 @@ public class PaymentServiceTests
         _paymentRepositoryMock.Verify(r => r.CreateAsync(
             It.Is<Payment>(p => p.OrderId == testOrder.Id && p.Amount == 500 && p.Status == PaymentStatus.Pending)
         ), Times.Once);
-        
+
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Exactly(7));
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -77,7 +78,7 @@ public class PaymentServiceTests
         var userId = Guid.NewGuid();
         var otherUserId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
-        
+
         var testUser = AuthTestHelper.CreateTestUser(Id: userId);
         var foreignOrder = OrderTestHelper.CreateTestOrder(Id: orderId, userId: otherUserId);
 
@@ -94,6 +95,8 @@ public class PaymentServiceTests
 
         _paymentRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Payment>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -115,6 +118,8 @@ public class PaymentServiceTests
 
         _paymentRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Payment>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -136,6 +141,8 @@ public class PaymentServiceTests
 
         _paymentRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Payment>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -162,7 +169,8 @@ public class PaymentServiceTests
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.RollbackAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -366,6 +374,7 @@ public class PaymentServiceTests
 
         result.Should().BeTrue();
         testPayment.Status.Should().Be(PaymentStatus.Succeeded);
+        testOrder.status.Should().Be(OrderStatus.Paid);
 
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Notification>()), Times.Once);
 
@@ -373,15 +382,14 @@ public class PaymentServiceTests
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Once);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Exactly(6));
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Once);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(5));
     }
 
     [Fact]
     public async Task ProccessWebhook_IfPaymentNotFoundByProvider_ThrowsNotFoundException()
     {
         var providerPaymentId = $"mock_{Guid.NewGuid()}";
-        var testOrder = OrderTestHelper.CreateTestOrder();
-        var testPayment = PaymentTestHelper.CreateTestPayment(OrderId: testOrder.Id);
 
         var testWebhookDto = new PaymentWebhookDto
         {
@@ -394,13 +402,17 @@ public class PaymentServiceTests
 
         Func<Task> action = async () => await _paymentService.ProcessWebhookAsync(testWebhookDto);
 
+        await action.Should().ThrowAsync<NotFoundException>()
+            .WithMessage("Payment not found");
+
         _notificationRepositoryMock.Verify(r => r.CreateAsync(It.IsAny<Notification>()), Times.Never);
 
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.SaveChangesAsync(), Times.Never);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
 
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -409,11 +421,11 @@ public class PaymentServiceTests
         var webhookDto = new PaymentWebhookDto
         {
             ProviderPaymentId = "mock_provider_123",
-            Status = PaymentStatus.Pending 
+            Status = PaymentStatus.Pending
         };
 
         var payment = PaymentTestHelper.CreateTestPayment(
-            paymentStatus: PaymentStatus.Succeeded 
+            paymentStatus: PaymentStatus.Succeeded
         );
 
         _paymentRepositoryMock.Setup(r => r.GetPaymentWithProviderId(webhookDto.ProviderPaymentId))
@@ -425,6 +437,8 @@ public class PaymentServiceTests
 
         _helper.Verify(h => h.GetOrderOr404(It.IsAny<Guid>()), Times.Never);
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -457,7 +471,8 @@ public class PaymentServiceTests
         _unitOfWorkMock.Verify(u => u.BeginTransactionAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.RollbackAsync(), Times.Once);
         _unitOfWorkMock.Verify(u => u.CommitAsync(), Times.Never);
-        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>()), Times.Never);
+        _cacheMock.Verify(c => c.InvalidatePaymentsWithStatusAsync(It.IsAny<CancellationToken>()), Times.Never);
+        _cacheMock.Verify(c => c.RemoveDataAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
