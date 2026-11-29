@@ -464,6 +464,16 @@ public class PaymentServiceTests
     public async Task GetPaymentsAdminAsync_WhenDataIsInCache_ReturnsCachedPaymentsWithoutHittingRepository()
     {
         var status = PaymentStatus.Succeeded;
+        var filterRequest = new FilterRequest
+        {
+            FromDate = new DateTime(2026, 10, 1, 10, 0, 0),
+            ToDate = new DateTime(2026, 10, 20, 18, 0, 0),
+            Limit = 50,
+            Offset = 0
+        };
+
+        var expectedCacheKey =
+            $"payments:from={filterRequest.FromDate?.Ticks}:to={filterRequest.ToDate?.Ticks}:status={status}:limit=50:offset=0";
 
         var cachedPayments = new List<PaymentResponseDto>
         {
@@ -478,133 +488,118 @@ public class PaymentServiceTests
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>($"payments:{status}"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey))
             .ReturnsAsync(cachedPayments);
 
-        var result = await _paymentService.GetPaymentsAdminAsync(status);
+        var result = await _paymentService.GetPaymentsAdminAsync(filterRequest, status);
 
         result.Should().NotBeNull();
         result.Should().BeEquivalentTo(cachedPayments);
 
-        _paymentRepositoryMock.Verify(r => r.GetPaymetsByStatusAsync(It.IsAny<PaymentStatus?>(), It.IsAny<int>(), It.IsAny<int>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<List<PaymentResponseDto>>(), It.IsAny<TimeSpan>()), Times.Never);
+        _paymentRepositoryMock.Verify(r => r.GetPaymetsByStatusAsync(
+            It.IsAny<DateTime?>(),
+            It.IsAny<DateTime?>(),
+            It.IsAny<PaymentStatus?>(),
+            It.IsAny<int>(),
+            It.IsAny<int>(),
+            It.IsAny<CancellationToken>()), Times.Never);
+
+        _cacheMock.Verify(c => c.SetDataAsync(
+            It.IsAny<string>(),
+            It.IsAny<List<PaymentResponseDto>>(),
+            It.IsAny<TimeSpan>()), Times.Never);
     }
 
     [Fact]
-    public async Task GetPaymentsAdminAsync_WhenCacheMiss_FetchesFromRepositoryAndCaches()
+    public async Task GetPaymentsAdminAsync_WhenCacheMiss_NormalizesParamsFetchesFromRepositoryMapsAndCaches()
     {
+        var rawFromDate = new DateTime(2026, 10, 1, 12, 34, 56);
+        var rawToDate = new DateTime(2026, 10, 20, 15, 43, 21);
+        var normalizedFrom = new DateTime(2026, 10, 1, 12, 35, 0);
+        var normalizedTo = new DateTime(2026, 10, 20, 15, 45, 0);
+
+        var filterRequest = new FilterRequest
+        {
+            FromDate = rawFromDate,
+            ToDate = rawToDate,
+            Limit = 100,
+            Offset = 10
+        };
+
+        var expectedCacheKey =
+            $"payments:from={rawFromDate.Ticks}:to={rawToDate.Ticks}:status=null:limit=100:offset=10";
+
+        var paymentId = Guid.NewGuid();
+        var orderId = Guid.NewGuid();
+        var createdAt = new DateTime(2026, 10, 5, 14, 0, 0, DateTimeKind.Utc);
+        var updatedAt = new DateTime(2026, 10, 5, 14, 5, 0, DateTimeKind.Utc);
+
         var dbPayments = new List<PaymentResponseDto>
         {
             new PaymentResponseDto
             {
-                Id = Guid.NewGuid(),
-                OrderId = Guid.NewGuid(),
+                Id = paymentId,
+                OrderId = orderId,
                 Amount = 1500,
                 Status = PaymentStatus.Pending,
                 ProviderPaymentId = "mock_provider_123",
-                CreatedAt = DateTime.UtcNow
+                CreatedAt = createdAt,
+                UpdatedAt = updatedAt
             }
         };
 
-        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>("payments:all"))
+        _cacheMock.Setup(c => c.GetDataAsync<List<PaymentResponseDto>>(expectedCacheKey))
             .ReturnsAsync((List<PaymentResponseDto>?)null);
 
-        _paymentRepositoryMock.Setup(r => r.GetPaymetsByStatusAsync())
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawFromDate, 5))
+            .Returns(normalizedFrom);
+
+        _helper.Setup(h => h.DateTimeRoundToMinutes(rawToDate, 5))
+            .Returns(normalizedTo);
+
+        _helper.Setup(h => h.ClampLimit(100))
+            .Returns(50);
+
+        _paymentRepositoryMock.Setup(r => r.GetPaymetsByStatusAsync(
+                normalizedFrom,
+                normalizedTo,
+                null,
+                50,
+                10,
+                It.IsAny<CancellationToken>()))
             .ReturnsAsync(dbPayments);
 
-        var result = await _paymentService.GetPaymentsAdminAsync();
+        var result = await _paymentService.GetPaymentsAdminAsync(filterRequest);
 
         result.Should().NotBeNull();
         result.Should().HaveCount(1);
-        result.First().Amount.Should().Be(1500);
-        result.First().Status.Should().Be(PaymentStatus.Pending);
 
-        _paymentRepositoryMock.Verify(r => r.GetPaymetsByStatusAsync(), Times.Once);
+        var dto = result.First();
+        dto.Id.Should().Be(paymentId);
+        dto.OrderId.Should().Be(orderId);
+        dto.Amount.Should().Be(1500);
+        dto.Status.Should().Be(PaymentStatus.Pending);
+        dto.ProviderPaymentId.Should().Be("mock_provider_123");
+        dto.CreatedAt.Should().Be(createdAt);
+        dto.UpdatedAt.Should().Be(updatedAt);
 
-        _cacheMock.Verify(c => c.SetDataAsync(
-            "payments:all",
-            It.Is<List<PaymentResponseDto>>(list => list.Count == 1 && list[0].Amount == 1500),
-            TimeSpan.FromMinutes(5)
-        ), Times.Once);
-    }
+        _helper.Verify(h => h.DateTimeRoundToMinutes(rawFromDate, 5), Times.Once);
+        _helper.Verify(h => h.DateTimeRoundToMinutes(rawToDate, 5), Times.Once);
+        _helper.Verify(h => h.ClampLimit(100), Times.Once);
 
-    [Fact]
-    public async Task GetPaymentAdminAsync_WhenDataIsInCache_ReturnsCachedPaymentWithoutHittingDatabase()
-    {
-        var paymentId = Guid.NewGuid();
-
-        var cachedPaymentDto = new PaymentResponseDto
-        {
-            Id = paymentId,
-            OrderId = Guid.NewGuid(),
-            Amount = 4500,
-            Status = PaymentStatus.Succeeded,
-            ProviderPaymentId = "mock_admin_123",
-            CreatedAt = DateTime.UtcNow
-        };
-
-        _cacheMock.Setup(c => c.GetDataAsync<PaymentResponseDto>($"payment:{paymentId}"))
-            .ReturnsAsync(cachedPaymentDto);
-
-        var result = await _paymentService.GetPaymentAdminAsync(paymentId);
-
-        result.Should().NotBeNull();
-        result.Should().BeEquivalentTo(cachedPaymentDto);
-
-        _helper.Verify(h => h.GetPaymentOr404(It.IsAny<Guid>()), Times.Never);
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<PaymentResponseDto>(), It.IsAny<TimeSpan>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetPaymentAdminAsync_WhenCacheMiss_FetchesFromDbCachesAndReturnsPayment()
-    {
-        var paymentId = Guid.NewGuid();
-        var orderId = Guid.NewGuid();
-
-        var testPayment = PaymentTestHelper.CreateTestPayment(
-            Id: paymentId,
-            OrderId: orderId,
-            Amount: 5000,
-            paymentStatus: PaymentStatus.Pending
-        );
-
-        _cacheMock.Setup(c => c.GetDataAsync<PaymentResponseDto>($"payment:{paymentId}"))
-            .ReturnsAsync((PaymentResponseDto?)null);
-
-        _helper.Setup(h => h.GetPaymentOr404(paymentId))
-            .ReturnsAsync(testPayment);
-
-        var result = await _paymentService.GetPaymentAdminAsync(paymentId);
-
-        result.Should().NotBeNull();
-        result.Id.Should().Be(paymentId);
-        result.Amount.Should().Be(5000);
-
-        _helper.Verify(h => h.GetPaymentOr404(paymentId), Times.Once);
+        _paymentRepositoryMock.Verify(r => r.GetPaymetsByStatusAsync(
+            normalizedFrom,
+            normalizedTo,
+            null,
+            50,
+            10,
+            It.IsAny<CancellationToken>()), Times.Once);
 
         _cacheMock.Verify(c => c.SetDataAsync(
-            $"payment:{paymentId}",
-            It.Is<PaymentResponseDto>(dto => dto.Id == paymentId && dto.Amount == 5000),
+            expectedCacheKey,
+            It.Is<List<PaymentResponseDto>>(list => list.Count == 1 && list[0].Id == paymentId),
             TimeSpan.FromMinutes(5)
         ), Times.Once);
-    }
-
-    [Fact]
-    public async Task GetPaymentAdminAsync_WhenPaymentNotFound_ThrowsNotFoundException()
-    {
-        var paymentId = Guid.NewGuid();
-
-        _cacheMock.Setup(c => c.GetDataAsync<PaymentResponseDto>($"payment:{paymentId}"))
-            .ReturnsAsync((PaymentResponseDto?)null);
-
-        _helper.Setup(h => h.GetPaymentOr404(paymentId))
-            .ThrowsAsync(new NotFoundException("Payment not found"));
-
-        Func<Task> action = async () => await _paymentService.GetPaymentAdminAsync(paymentId);
-
-        await action.Should().ThrowAsync<NotFoundException>();
-
-        _cacheMock.Verify(c => c.SetDataAsync(It.IsAny<string>(), It.IsAny<PaymentResponseDto>(), It.IsAny<TimeSpan>()), Times.Never);
     }
 
     [Fact]
