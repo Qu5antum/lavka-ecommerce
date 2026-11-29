@@ -14,7 +14,8 @@ public interface IRedisCacheService
     Task InvalidateByPatternAsync(string pattern, CancellationToken cancellationToken = default);
     Task InvalidateUserOrdersAsync(Guid userId, CancellationToken cancellationToken = default);
     Task InvalidateSellerOrdersAsync(Guid sellerUserId, CancellationToken cancellationToken = default);
-    Task InvalidateOrdersWithStatusAsync(OrderStatus status, CancellationToken cancellationToken = default);
+    Task InvalidateOrdersWithStatusAsync(CancellationToken cancellationToken = default);
+    Task InvalidatePaymentsWithStatusAsync(CancellationToken cancellationToken = default);
 }
 
 public class RedisCacheService : IRedisCacheService
@@ -138,11 +139,20 @@ public class RedisCacheService : IRedisCacheService
         return InvalidateByPatternAsync(pattern, cancellationToken);
     }
 
-    public Task InvalidateOrdersWithStatusAsync(OrderStatus status, CancellationToken cancellationToken = default)
+    public Task InvalidateOrdersWithStatusAsync(CancellationToken cancellationToken = default)
     {
-        var pattern = $"*orders:status:{status}:*";
+        var pattern = $"*orders:status:*";
 
-        _logger.LogInformation("Invalidating orders cache for admin, by status {status} with pattern {Patter}", status, pattern);
+        _logger.LogInformation("Invalidating orders cache for admin with pattern {Patter}", pattern);
+
+        return InvalidateByPatternAsync(pattern, cancellationToken);
+    }
+
+    public Task InvalidatePaymentsWithStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var pattern = $"*payments:status:*";
+
+        _logger.LogInformation("Invalidating payments cache for admin with pattern {Pattern}", pattern);
 
         return InvalidateByPatternAsync(pattern, cancellationToken);
     }

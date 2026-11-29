@@ -9,8 +9,16 @@ namespace App.Repositories;
 
 public interface IPaymentRepository : IBaseRepository<Payment>
 {
-    Task<Payment?> GetPaymentWithProviderId(string paymentProviderId);
-    Task<List<PaymentResponseDto>> GetPaymetsByStatusAsync(PaymentStatus? status = null, int limit = 50, int offset = 0);
+    Task<Payment?> GetPaymentWithProviderId(
+        string paymentProviderId, 
+        CancellationToken cancellationToken = default);
+    Task<List<PaymentResponseDto>> GetPaymetsByStatusAsync(
+        DateTime? FromDate,
+        DateTime? ToDate,
+        PaymentStatus? status = null,
+        int Limit = 50,
+        int Offset = 0,
+        CancellationToken cancellationToken = default);
     Task<PaymentStatisticsDto> GetPaymentsStatisticsAsync();
     Task<int> GetPendingPaymentsCountAsync();
     Task<decimal> GetTotalRevenueAsync();
@@ -21,25 +29,38 @@ public class PaymentRepository(AppDbContext context) : BaseRepository<Payment>(c
 {
     private readonly AppDbContext _context = context;
 
-    public async Task<Payment?> GetPaymentWithProviderId(string paymentProviderId)
+    public async Task<Payment?> GetPaymentWithProviderId(
+        string paymentProviderId, 
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         return await _context.Payments
             .FirstOrDefaultAsync(p => p.ProviderPaymentId == paymentProviderId);
     }
 
-    public async Task<List<PaymentResponseDto>> GetPaymetsByStatusAsync(PaymentStatus? status = null, int limit = 50, int offset = 0)
+    public async Task<List<PaymentResponseDto>> GetPaymetsByStatusAsync(
+        DateTime? FromDate,
+        DateTime? ToDate,
+        PaymentStatus? status = null,
+        int Limit = 50,
+        int Offset = 0,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         IQueryable<Payment> query = _context.Payments
             .AsNoTracking();
-
-        if (status.HasValue) 
-            query = query.Where(p => p.Status == status);
+        
+        if (FromDate.HasValue) query = query.Where(o => o.CreatedAt >= FromDate.Value);
+        if (ToDate.HasValue) query = query.Where(o => o.CreatedAt <= ToDate.Value);
+        if (status.HasValue) query = query.Where(p => p.Status == status);
         
         query = query
             .OrderByDescending(p => p.CreatedAt)
             .ThenBy(p => p.Id)
-            .Skip(offset)
-            .Take(limit);
+            .Skip(Offset)
+            .Take(Limit);
 
         var result = await query.Select(p => new PaymentResponseDto
         {

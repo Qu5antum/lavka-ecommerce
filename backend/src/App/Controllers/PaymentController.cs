@@ -52,9 +52,9 @@ public class PaymentController : ControllerBase
 
     [Authorize(Roles = "Admin, Moderator, Manager")]
     [HttpGet("Payments")]
-    public async Task<IActionResult> GetPaymentsAdmin(PaymentStatus? status)
+    public async Task<IActionResult> GetPaymentsAdmin([FromQuery] FilterRequest filterRequest, PaymentStatus? status, CancellationToken cancellationToken = default)
     {
-        var payments = await _service.GetPaymentsAdminAsync(status);
+        var payments = await _service.GetPaymentsAdminAsync(filterRequest, status, cancellationToken);
 
         return Ok(payments);
     }

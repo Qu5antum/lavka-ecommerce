@@ -13,10 +13,21 @@ namespace App.Services;
 
 public interface IPaymentService
 {
-    Task<PaymentResponseDto> CreatePaymentAsync(Guid userId, Guid orderId);
-    Task<PaymentResponseDto> GetPaymentAsync(Guid userId, Guid orderId, Guid paymentId);
-    Task<bool> ProcessWebhookAsync(PaymentWebhookDto webhookDto);
-    Task<List<PaymentResponseDto>> GetPaymentsAdminAsync(PaymentStatus? status = null, int limit = 50, int offset = 0);
+    Task<PaymentResponseDto> CreatePaymentAsync(
+        Guid userId, 
+        Guid orderId, 
+        CancellationToken cancellationToken = default);
+    Task<PaymentResponseDto> GetPaymentAsync(
+        Guid userId, 
+        Guid orderId, 
+        Guid paymentId);
+    Task<bool> ProcessWebhookAsync(
+        PaymentWebhookDto webhookDto, 
+        CancellationToken cancellationToken = default);
+    Task<List<PaymentResponseDto>> GetPaymentsAdminAsync(
+        FilterRequest filterRequest, 
+        PaymentStatus? status = null,
+        CancellationToken cancellationToken = default);
     Task<PaymentResponseDto> GetPaymentAdminAsync(Guid paymentId);
     Task<PaymentStatisticsDto> GetPaymentsStatisticAsync();
 }
@@ -41,14 +52,17 @@ public class PaymentService : IPaymentService
         return $"payment:{paymentId}:order:{orderId}";
     }
 
-    private static string GetPaymentsCacheKey()
+    private static string GetPaymentsCacheKey(
+        DateTime? fromDate,
+        DateTime? toDate,
+        PaymentStatus? paymentStatus = null,
+        int limit = 50,
+        int offset = 0)
     {
-        return "payments:all";
-    }
+        var fromTicks = fromDate?.Ticks.ToString() ?? "null";
+        var toTicks = toDate?.Ticks.ToString() ?? "null";
 
-    private static string GetPaymentsWithStatusCacheKey(PaymentStatus status)
-    {
-        return $"payments:{status}";
+        return $"payments:status:{paymentStatus}:from={fromTicks}:to={toTicks}:limit={limit}:offset={offset}";
     }
 
     private static string GetPaymentTotalStatisticsCacheKey()
@@ -88,7 +102,10 @@ public class PaymentService : IPaymentService
         _cache = cache;
     }
 
-    public async Task<PaymentResponseDto> CreatePaymentAsync(Guid userId, Guid orderId)
+    public async Task<PaymentResponseDto> CreatePaymentAsync(
+        Guid userId, 
+        Guid orderId, 
+        CancellationToken cancellationToken = default)
     {
         await _helper.GetUserOr404(userId);
 
@@ -130,12 +147,9 @@ public class PaymentService : IPaymentService
             await _unitOfWork.SaveChangesAsync();
             await _unitOfWork.CommitAsync();
             
-            await _cache.RemoveDataAsync(GetPaymentsCacheKey());
+            await _cache.InvalidatePaymentsWithStatusAsync(cancellationToken);
+
             await _cache.RemoveDataAsync(GetPaymentTotalStatisticsCacheKey());
-            await _cache.RemoveDataAsync(GetPaymentsWithStatusCacheKey(PaymentStatus.Succeeded));
-            await _cache.RemoveDataAsync(GetPaymentsWithStatusCacheKey(PaymentStatus.Pending));
-            await _cache.RemoveDataAsync(GetPaymentsWithStatusCacheKey(PaymentStatus.Failed));
-            await _cache.RemoveDataAsync(GetPaymentsWithStatusCacheKey(PaymentStatus.Refunded));
             await _cache.RemoveDataAsync(GetGeneralAnalyticsCacheKey());
 
             _logger.LogInformation("Payments deleted from redis cache");
@@ -160,7 +174,10 @@ public class PaymentService : IPaymentService
         }
     }
     
-    public async Task<PaymentResponseDto> GetPaymentAsync(Guid userId, Guid orderId, Guid paymentId)
+    public async Task<PaymentResponseDto> GetPaymentAsync(
+        Guid userId, 
+        Guid orderId,
+        Guid paymentId)
     {
         await _helper.GetUserOr404(userId);
         var order = await _helper.GetOrderOr404(orderId);
@@ -217,7 +234,9 @@ public class PaymentService : IPaymentService
         return result;
     }
     
-    public async Task<bool> ProcessWebhookAsync(PaymentWebhookDto webhookDto)
+    public async Task<bool> ProcessWebhookAsync(
+        PaymentWebhookDto webhookDto, 
+        CancellationToken cancellationToken = default)
     {
         var payment = await _paymentRepository.GetPaymentWithProviderId(webhookDto.ProviderPaymentId);
 
@@ -290,8 +309,9 @@ public class PaymentService : IPaymentService
 
             _logger.LogInformation("Payment status updated: {paymentId}", payment.Id);
 
+            await _cache.InvalidatePaymentsWithStatusAsync(cancellationToken);
+
             await _cache.RemoveDataAsync(GetPaymentWithOrderIdCacheKey(payment.Id, payment.OrderId));
-            await _cache.RemoveDataAsync(GetPaymentsCacheKey());
             await _cache.RemoveDataAsync(GetPaymentTotalStatisticsCacheKey());
             await _cache.RemoveDataAsync(GetPaymentCacheKey(payment.Id));
             
@@ -312,11 +332,18 @@ public class PaymentService : IPaymentService
         }
     }
 
-    public async Task<List<PaymentResponseDto>> GetPaymentsAdminAsync(PaymentStatus? status = null, int limit = 50, int offset = 0)
+    public async Task<List<PaymentResponseDto>> GetPaymentsAdminAsync(
+        FilterRequest filterRequest, 
+        PaymentStatus? status = null,
+        CancellationToken cancellationToken = default)
     {
-        var cacheKey = status.HasValue
-            ? GetPaymentsWithStatusCacheKey(status.Value)
-            : GetPaymentsCacheKey();
+        var cacheKey = GetPaymentsCacheKey(
+            filterRequest.FromDate,
+            filterRequest.ToDate,
+            status,
+            filterRequest.Limit,
+            filterRequest.Offset
+        );
 
         var cachedPayments = await _cache.GetDataAsync<List<PaymentResponseDto>>(cacheKey);
 
@@ -326,7 +353,17 @@ public class PaymentService : IPaymentService
             return cachedPayments;
         }
 
-        var products = await _paymentRepository.GetPaymetsByStatusAsync(status, limit, offset);
+        DateTime? normalizedFrom = _helper.DateTimeRoundToMinutes(filterRequest.FromDate, 5);
+        DateTime? normalizedTo = _helper.DateTimeRoundToMinutes(filterRequest.ToDate, 5);
+        int normalizedLimit = _helper.ClampLimit(filterRequest.Limit);
+
+        var products = await _paymentRepository.GetPaymetsByStatusAsync(
+            normalizedFrom, 
+            normalizedTo, 
+            status, 
+            normalizedLimit, 
+            filterRequest.Offset,
+            cancellationToken);
         
         var result = products.Select(payment => new PaymentResponseDto
         {

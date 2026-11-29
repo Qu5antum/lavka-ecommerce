@@ -287,7 +287,7 @@ public class OrderService : IOrderService
             _logger.LogInformation("User orders removed from redis cache, user ID: {userId}", userId);
 
             await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
-            await _cache.InvalidateOrdersWithStatusAsync(newOrder.status, cancellationToken);
+            await _cache.InvalidateOrdersWithStatusAsync(cancellationToken);
 
             await _cache.RemoveDataAsync(GetGeneralAnalyticsCacheKey());
 
@@ -549,7 +549,7 @@ public class OrderService : IOrderService
 
             await _cache.InvalidateUserOrdersAsync(userId, cancellationToken);
             await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
-            await _cache.InvalidateOrdersWithStatusAsync(order.status, cancellationToken);
+            await _cache.InvalidateOrdersWithStatusAsync(cancellationToken);
 
             _logger.LogInformation("Order deleted from redis cache: {userId}", userId);
 
@@ -746,7 +746,7 @@ public class OrderService : IOrderService
 
                 await _cache.InvalidateUserOrdersAsync(order.userId, cancellationToken);
                 await _cache.InvalidateSellerOrdersAsync(sellerUserId, cancellationToken);
-                await _cache.InvalidateOrdersWithStatusAsync(order.status, cancellationToken);
+                await _cache.InvalidateOrdersWithStatusAsync(cancellationToken);
 
                 await _cache.RemoveDataAsync(GetOrderCacheKey(orderId));
                 await _cache.RemoveDataAsync(GetOrderCacheKeyByOrderIdAndUser(order.userId, orderId));
