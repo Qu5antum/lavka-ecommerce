@@ -1,77 +1,60 @@
 # ECommerceShop
 
-A complete e-commerce project with a React + TypeScript frontend and an ASP.NET Core Web API backend. It combines customer workflows, seller operations, admin management, payment handling, order processing, notifications, analytics, and caching in a single full-stack application.
+A full-stack e-commerce application with a React and TypeScript storefront, an ASP.NET Core Web API, PostgreSQL persistence, and Redis caching.
 
-## Overview
+The project is organized into two applications:
 
-`ECommerceShop` is an online store with the following user roles:
+- `frontend/` — React 19, TypeScript, Vite, and React Router;
+- `backend/` — ASP.NET Core Web API on .NET 10.
 
-- Customer / buyer
-- Seller
-- Administrator / manager / moderator
-- Order, payment, and notification management system
+## Features
 
-The project is built as a monolithic backend API plus a separate frontend application with role-based pages and navigation.
+### Customers
 
-## Key Features
-
-### Customer Features
-
-- User registration and login
-- JWT-based authentication
+- User registration and JWT authentication
 - Product catalog and category browsing
-- Product search by name and sorting by price
-- Product detail pages
-- Shopping cart
-- Order placement
-- Order history
-- Notifications panel
-- User profile management
+- Product search and price filtering
+- Shopping cart management
+- Order placement and order history
+- Order cancellation
+- Payment creation
+- User profile and password management
+- Reviews and notifications
 
-### Seller Features
+### Sellers
 
-- Seller profile creation and update
-- Product management and stock tracking
-- Viewing seller orders
-- Access to order details and customer information
-- Product availability and stock checks
-- Seller status management
+- Seller profile creation and updates
+- Seller profile image uploads
+- Product creation, editing, and deletion
+- Stock and out-of-stock management
+- Seller order and order-detail views
 
-### Admin / Management Features
+### Administrators and Managers
 
-- User management
-- Role assignment and removal
-- User activation/deactivation
+- User and role management
+- User activation and deactivation
 - Category management
-- Product moderation and deletion
-- Order management and status updates
+- Seller moderation
+- Product moderation
+- Order status management
 - Payment management
-- Store analytics dashboard
-- Seller status management
+- Notifications and review management
+- General store analytics
 
-### Additional Features
-
-- PostgreSQL as the main database
-- Redis for caching and faster analytical queries
-- Swagger / OpenAPI documentation for the API
-- Frontend CORS configuration
-- Image storage for products and seller profiles
-- Notification system based on database models
-- FluentValidation-based DTO validation
-
-## Tech Stack
+## Technology Stack
 
 ### Backend
 
-- C# / ASP.NET Core
-- .NET SDK 10
+- C# and ASP.NET Core .NET 10
 - Entity Framework Core
 - PostgreSQL
-- Redis
-- JWT + ASP.NET Core Authentication
-- Swagger / Swashbuckle
+- Redis and StackExchange.Redis
+- JWT authentication
 - FluentValidation
 - BCrypt.Net-Next
+- Swagger/OpenAPI
+- Repository and Unit of Work patterns
+- xUnit, Moq, and FluentAssertions
 
 ### Frontend
 
@@ -85,198 +68,209 @@ The project is built as a monolithic backend API plus a separate frontend applic
 ### Infrastructure
 
 - Docker Compose
-- PostgreSQL container
-- Redis container
-- Frontend served via nginx
-
-### Testing
-
-- xUnit
-- Moq
-- FluentAssertions
-- Microsoft.NET.Test.Sdk
-- Coverlet collector
+- PostgreSQL 18
+- Redis 7.4 Alpine
+- nginx for the frontend production build
 
 ## Project Structure
 
 ```text
-ECommerceShop/
+ECommerceApp/
 ├── backend/
-│   ├── src/
-│   │   └── App/
-│   │       ├── Controllers/
-│   │       ├── Services/
-│   │       ├── Repositories/
-│   │       ├── Models/
-│   │       ├── DTOs/
-│   │       ├── Database/
-│   │       ├── Enum/
-│   │       ├── Validators/
-│   │       ├── Migrations/
-│   │       ├── Program.cs
-│   │       └── appsettings*.json
-│   └── test/
-│       └── App.Tests/
-│           ├── Services/
-│           │   └── Helper/
-│           ├── App.Tests.csproj
-│           └── UnitTest1.cs
+│   ├── src/App/
+│   │   ├── Controllers/
+│   │   ├── Services/
+│   │   │   └── Caching/
+│   │   ├── Repositories/
+│   │   ├── Models/
+│   │   ├── DTOs/
+│   │   ├── Validators/
+│   │   ├── Transactions/
+│   │   ├── Database/
+│   │   ├── Migrations/
+│   │   ├── Enum/
+│   │   └── Exceptions/
+│   └── test/App.Tests/
 ├── frontend/
-│   ├── src/
-│   ├── public/
-│   ├── package.json
-│   ├── vite.config.ts
-│   └── README.md
+│   └── src/
+│       ├── api/
+│       ├── pages/
+│       ├── components/
+│       ├── types/
+│       └── style/
 ├── docker-compose.yml
-├── README.md
-└── .gitignore
+└── README.md
 ```
-
-### Backend Architecture
-
-The backend is organized into layers:
-
-- Controllers — HTTP endpoints
-- Services — business logic
-- Repositories — data access and CRUD operations
-- Models — database entities
-- DTOs — request/response contracts
-- Validators — request validation
-- Transactions — Unit of Work pattern
-- Database — DbContext and EF configuration
-
-### Frontend Architecture
-
-- `src/pages` — application pages
-- `src/api` — API requests
-- `src/types` — shared TypeScript types
-- `src/components` — reusable UI components
-- `src/App.tsx` — route configuration
 
 ## Main Domain Entities
 
-The database contains the following main entities:
+- `User`
+- `Category`
+- `Product`
+- `SellerProfile`
+- `Cart` and `CartItem`
+- `Order` and `OrderItem`
+- `Payment`
+- `Review`
+- `Notification`
 
-- User
-- Category
-- Product
-- SellerProfile
-- Cart
-- CartItem
-- Order
-- OrderItem
-- Payment
-- Review
-- Notification
+Supported roles:
 
-User roles include:
+- `DefaultUser`
+- `Seller`
+- `Manager`
+- `Moderator`
+- `Admin`
 
-- DefaultUser
-- Seller
-- Manager
-- Moderator
-- Admin
+## API
 
-## Frontend Routes
+The API runs on port `8080` by default:
 
-The app includes dedicated pages for major flows:
+```text
+http://localhost:8080
+```
 
-- `/` — home page
-- `/main` — main storefront page
-- `/login` — login
-- `/register` — registration
-- `/product/:id` — product details
-- `/cart` — shopping cart
-- `/orders` — user orders
-- `/notifications` — notifications
-- `/seller/profile` — seller profile
-- `/seller/products` — seller products
-- `/user/profile` — user profile
-- `/admin/*` — admin pages
-
-## API and Swagger
-
-The backend runs Swagger UI and exposes OpenAPI documentation.
-
-By default, the Swagger UI is available at:
+Swagger UI:
 
 ```text
 http://localhost:8080/swagger
 ```
 
-If the API is launched locally without Docker, check the port in the launch configuration (`launchSettings.json`).
+Swagger is enabled in the `Development` environment.
 
-## Requirements
+| Controller | Route prefix | Responsibility |
+|---|---|---|
+| `AuthContoller` | `/api/AuthContoller` | Registration and login |
+| `UserContoller` | `/api/UserContoller` | Profiles, passwords, and user management |
+| `CategoryController` | `/api/CategoryController` | Categories |
+| `SellerProfileController` | `/api/SellerProfileController` | Seller profiles |
+| `ProductController` | `/api/ProductController` | Products and search |
+| `CartController` | `/api/CartController` | Shopping cart |
+| `CartItemController` | `/api/CartItemController` | Cart items |
+| `OrderController` | `/api/OrderController` | Orders and order statuses |
+| `PaymentController` | `/api/PaymentController` | Payments |
+| `ReviewController` | `/api/ReviewController` | Product reviews |
+| `NotificationController` | `/api/NotificationController` | Notifications |
+| `GeneralAnalyticController` | `/api/GeneralAnalyticController` | Store analytics |
 
-To run the project locally, you need:
+Most endpoints require authentication. Administrative operations require roles such as `Admin`, `Manager`, or `Moderator`, while seller operations require the `Seller` role.
 
-- Docker Desktop / Docker Compose
-- .NET SDK 10
-- Node.js 20+
-- npm
-- PostgreSQL (if not using Docker)
-- Redis (if not using Docker)
+## Redis Caching
 
-## Quick Start with Docker Compose
+Redis is used as a distributed cache for users, products, categories, carts, orders, payments, reviews, notifications, seller profiles, and analytics.
 
-The root project already contains `docker-compose.yml`, which starts:
+The implementation is located in `Services/Caching/RedisCacheService.cs` and provides:
 
-- backend
-- PostgreSQL
-- Redis
-- frontend
+- `GetDataAsync<T>` — reads and deserializes cached JSON;
+- `SetDataAsync<T>` — serializes and stores a value;
+- a default absolute TTL of 5 minutes;
+- `RemoveDataAsync` — removes a specific cache key;
+- `InvalidateByPatternAsync` — removes keys matching a Redis pattern;
+- order and payment invalidation helpers for domain-specific cache groups.
 
-### Start the project
+Cache entries are invalidated automatically after successful mutations:
+
+- Creating or cancelling an order invalidates cart, product, customer-order, and seller-order cache entries.
+- Updating an order status invalidates order-detail and status-filtered order entries.
+- Creating or updating a payment invalidates payment lists, payment statistics, related order entries, and analytics.
+- Updating users, sellers, products, categories, reviews, and notifications invalidates their related cache keys.
+- Analytics are invalidated after data changes that affect dashboard totals.
+
+Example cache-key patterns:
+
+```text
+Shop_orders:<userId>:<status>:<page>:<pageSize>
+Shop_orders:seller:<sellerUserId>:<page>:<pageSize>
+Shop_orders:status:<status>:<page>:<pageSize>
+Shop_payments:status:<status>:<page>:<pageSize>
+Shop_products:<categoryId>:<search>:<sorting>
+Shop_general_analytics
+```
+
+The `Shop_` prefix is configured in `Program.cs`. Pattern invalidation uses `IConnectionMultiplexer` and Redis server key scanning, while service reads and writes use `IDistributedCache`.
+
+## Running with Docker Compose
+
+Docker Compose starts the backend, frontend, PostgreSQL, and Redis:
 
 ```bash
 docker compose up --build
 ```
 
-After startup:
+Available endpoints:
 
-- Frontend: `http://localhost:3000`
-- Backend API: `http://localhost:8080`
-- Swagger: `http://localhost:8080/swagger`
+| Service | Address |
+|---|---|
+| Frontend | `http://localhost:3000` |
+| Backend | `http://localhost:8080` |
+| Swagger | `http://localhost:8080/swagger` |
+| PostgreSQL | `localhost:5432` |
+| Redis | `localhost:6379` |
 
-### Stop the project
+Stop the containers:
 
 ```bash
 docker compose down
 ```
 
-To remove database and Redis data as well:
+Stop the containers and remove PostgreSQL and Redis volumes:
 
 ```bash
 docker compose down -v
 ```
 
-## Local Run Without Docker
+## Local Development
 
-### 1. Start PostgreSQL and Redis
+### Requirements
 
-You can run the database and cache using Docker:
+- .NET SDK 10
+- Node.js 20 or newer
+- npm
+- PostgreSQL
+- Redis
+
+### 1. Start PostgreSQL
 
 ```bash
-docker run --name shop-db -e POSTGRES_DB=shop_db -e POSTGRES_USER=admin -e POSTGRES_PASSWORD=shop1234 -p 5432:5432 -d postgres:18
-docker run --name redis-cache -p 6379:6379 -d redis:7.4-alpine redis-server --appendonly yes --requirepass StrongSecurePassword123
+docker run --name shop-db \
+  -e POSTGRES_DB=shop_db \
+  -e POSTGRES_USER=admin \
+  -e POSTGRES_PASSWORD=shop1234 \
+  -p 5432:5432 \
+  -d postgres:18
 ```
 
-### 2. Start the backend
+### 2. Start Redis
+
+```bash
+docker run --name redis-cache \
+  -p 6379:6379 \
+  -d redis:7.4-alpine \
+  redis-server --appendonly yes --requirepass StrongSecurePassword123
+```
+
+### 3. Apply migrations and start the backend
 
 ```bash
 cd backend/src/App
-dotnet restore
+dotnet tool restore
 dotnet ef database update
 dotnet run
 ```
 
-If `dotnet ef` is not available, restore the local tools first:
+Local PostgreSQL connection:
 
-```bash
-dotnet tool restore
+```text
+Host=localhost;Port=5432;Database=shop_db;Username=admin;Password=shop1234
 ```
 
-### 3. Start the frontend
+Local Redis connection:
+
+```text
+localhost:6379,password=StrongSecurePassword123
+```
+
+### 4. Start the frontend
 
 ```bash
 cd frontend
@@ -284,7 +278,7 @@ npm install
 npm run dev
 ```
 
-The frontend will run at:
+The frontend is available at:
 
 ```text
 http://localhost:5173
@@ -294,7 +288,7 @@ http://localhost:5173
 
 ### Backend
 
-The file `backend/src/App/appsettings.json` includes the main server settings:
+Backend settings are located in `backend/src/App/appsettings.json`:
 
 ```json
 {
@@ -304,194 +298,112 @@ The file `backend/src/App/appsettings.json` includes the main server settings:
     "Audience": "EcommerceClient"
   },
   "ConnectionStrings": {
-    "Redis": "redis:6379,******",
-    "DefaultConnection": "Host=localhost;Port=5432;Database=shop_db;Username=admin;******; Include Error Detail=true"
+    "Redis": "redis:6379,password=StrongSecurePassword123",
+    "DefaultConnection": "Host=localhost;Port=5432;Database=shop_db;Username=admin;Password=shop1234"
   }
 }
 ```
 
-Docker Compose passes these values via environment variables so the API can connect to PostgreSQL and Redis.
+Docker Compose passes the database and Redis connection values through environment variables.
+
+Replace all development secrets and credentials before deploying to production. Use environment variables or a secret manager rather than committing credentials to source control.
 
 ### Frontend
 
-The frontend uses this environment variable:
+Set the API URL with:
 
 ```bash
 VITE_API_URL=http://localhost:8080/api
 ```
 
-If it is not set, the default value is:
+The frontend fallback value is:
 
 ```text
 http://localhost:8080/api
 ```
 
-## Role-Based Access System
+## Frontend Routes
 
-The application uses JWT and role claims to restrict access. The main flows are:
+- `/` — home page
+- `/main` — storefront catalog
+- `/login` — login
+- `/register` — registration
+- `/product/:id` — product details
+- `/cart` — shopping cart
+- `/orders` — customer orders
+- `/notifications` — notifications
+- `/seller/profile` — seller profile
+- `/seller/products` — seller products
+- `/user/profile` — customer profile
+- `/admin/*` — administrative pages
 
-- Customers can browse products, place orders, update their profile, and manage the cart.
-- Sellers can create and edit products, view their orders, and manage their store profile.
-- Managers, administrators, and moderators can manage users, payments, orders, and analytics.
+The frontend stores the JWT in `localStorage` and adds it to API requests as:
 
-This is implemented through `[Authorize]` and `[Authorize(Roles = "...")]` attributes on controllers and API methods.
+```text
+Authorization: Bearer <access_token>
+```
 
 ## Main Business Flows
 
 ### Registration and Login
 
-1. A user registers through `/register`
-2. The API creates a new user and hashes the password
-3. After login, the backend returns a JWT token
-4. The token is saved in `localStorage` and attached to subsequent API requests
+1. The client sends registration or login data.
+2. FluentValidation validates request DTOs.
+3. Passwords are hashed with BCrypt.
+4. Login returns a signed JWT.
+5. The frontend stores the token and attaches it to later API calls.
 
-### Cart and Order Checkout
+### Cart and Checkout
 
-1. User adds products to the cart
-2. API creates and updates cart items
-3. User places an order
-4. The system creates the order and associated order items
-5. Payment and status updates can then occur
+1. The user adds a product to the cart.
+2. The backend validates and updates cart quantities.
+3. The user creates an order.
+4. The order service creates order items and adjusts stock.
+5. The order service invalidates cart, product, customer-order, and seller-order cache entries.
+6. A payment is created for the order.
 
-### Seller Product Management
+### Order Status Updates
 
-1. Seller creates a seller profile
-2. Adds products with price, SKU, description, and image
-3. Reviews stock levels and order status
-4. Manages the full list of products and availability
+An order-status mutation updates:
 
-### Admin Dashboard
+- the specific order cache entry;
+- user order collections;
+- seller order collections;
+- admin order lists filtered by status;
+- product or analytics caches when stock or totals change.
 
-1. Admin reviews overall store statistics
-2. Views users and sellers
-3. Updates roles and statuses
-4. Manages product and category data
-5. Reviews payment and analytics information
+### Payment Processing
 
-## Backend Tests
+A payment update invalidates:
 
-The backend contains unit tests for the application services. Tests use Moq for dependencies, FluentAssertions for assertions, and xUnit for test discovery and execution.
+- payment lists filtered by status;
+- payment statistics;
+- the specific payment entry;
+- the payment-to-order relationship;
+- the related order entry;
+- general analytics.
 
-The current test project contains 181 passing tests (`dotnet test backend/test/App.Tests/App.Tests.csproj`).
+## Testing
 
-The test suite currently covers:
+The backend unit-test project contains service tests for authentication, users, roles, categories, sellers, products, carts, orders, payments, reviews, and notifications.
 
-- authentication and login;
-- users and role management;
-- categories;
-- seller profiles;
-- products and product images;
-- shopping carts;
-- orders and order status;
-- payments;
-- reviews;
-- notifications.
-
-Test fixtures and helper classes for creating domain objects are located in:
-
-```text
-backend/test/App.Tests/Services/
-backend/test/App.Tests/Services/Helper/
-```
-
-### Run all backend tests
-
-From the repository root:
+Run all backend tests:
 
 ```bash
 dotnet test backend/test/App.Tests/App.Tests.csproj
 ```
 
-Or from the test project directory:
+Run tests from the test project directory:
 
 ```bash
 cd backend/test/App.Tests
 dotnet test
 ```
 
-### Run only service tests
-
-```bash
-dotnet test backend/test/App.Tests/App.Tests.csproj --filter "FullyQualifiedName~Service"
-```
-
-### Run tests with coverage
+Run tests with coverage:
 
 ```bash
 dotnet test backend/test/App.Tests/App.Tests.csproj --collect:"XPlat Code Coverage"
-```
-
-The test run uses the backend project as a project reference and does not require the Docker environment for mocked service tests.
-
-## Security and Quality
-
-The project includes basic security measures:
-
-- JWT authentication
-- Role-based authorization
-- BCrypt password hashing
-- FluentValidation request validation
-- CORS configuration
-- Access control enforced at the API method level
-
-## Current Notes
-
-The project is already fairly complete and includes a robust e-commerce workflow, but it is important to keep in mind that:
-
-- it is a monolithic application rather than a microservices architecture
-- a portion of the business logic is placed in services and repositories without a strict DDD structure
-- production secrets, passwords, and connection settings should be replaced before deployment
-- `docker-compose.yml` contains development-oriented values and should be hardened for a real production environment
-
-## Directory Structure in Detail
-
-```text
-backend/
-├── src/App/
-│   ├── Controllers/
-│   │   ├── AuthContoller.cs
-│   │   ├── ProductController.cs
-│   │   ├── OrderController.cs
-│   │   ├── UserContoller.cs
-│   │   ├── CartController.cs
-│   │   ├── CategoryController.cs
-│   │   ├── SellerProfileController.cs
-│   │   ├── PaymentController.cs
-│   │   ├── NotificationController.cs
-│   │   └── GeneralAnalyticController.cs
-│   ├── Services/
-│   │   ├── AuthService.cs
-│   │   ├── ProductService.cs
-│   │   ├── OrderService.cs
-│   │   ├── PaymentService.cs
-│   │   ├── SellerProfileService.cs
-│   │   └── Analytics/
-│   ├── Repositories/
-│   │   ├── UserRepository.cs
-│   │   ├── ProductRepository.cs
-│   │   ├── OrderRepository.cs
-│   │   └── ...
-│   ├── Models/
-│   ├── DTOs/
-│   ├── Enum/
-│   ├── Exceptions/
-│   ├── Transactions/
-│   ├── Database/
-│   └── Program.cs
-└── ...
-
-frontend/
-├── src/
-│   ├── api/
-│   ├── components/
-│   ├── pages/
-│   ├── types/
-│   ├── App.tsx
-│   └── main.tsx
-├── package.json
-├── vite.config.ts
-├── tsconfig.json
-└── eslint.config.js
 ```
 
 ## Useful Commands
@@ -505,13 +417,6 @@ dotnet build
 dotnet run
 ```
 
-### Backend Tests
-
-```bash
-dotnet test backend/test/App.Tests/App.Tests.csproj
-dotnet test backend/test/App.Tests/App.Tests.csproj --collect:"XPlat Code Coverage"
-```
-
 ### Frontend
 
 ```bash
@@ -519,50 +424,69 @@ cd frontend
 npm install
 npm run build
 npm run dev
+npm run lint
 ```
 
 ### Docker
 
 ```bash
 docker compose up --build
+docker compose ps
 docker compose logs -f backend
+docker compose logs -f redis
 docker compose down
 ```
 
-## Common Issues and Fixes
+## Troubleshooting
 
-### 1. Swagger does not open
+### Swagger does not open
 
-Check that the backend is running on port `8080` and that the application built successfully without errors.
+Make sure the backend is running and the application environment is `Development`. Swagger is available on port `8080`.
 
-### 2. Frontend cannot reach the backend
+### Frontend cannot connect to the API
 
-Verify the `VITE_API_URL` environment variable or use the default value:
+Check `VITE_API_URL` and CORS settings. The default API URL is `http://localhost:8080/api`.
+
+### PostgreSQL connection fails
+
+Verify the connection string or Docker Compose environment variables and apply migrations before starting the API.
+
+### Redis connection fails
+
+Check the Redis password and connection string:
 
 ```text
-http://localhost:8080/api
+localhost:6379,password=StrongSecurePassword123
 ```
 
-### 3. PostgreSQL connection errors
+Inside the Docker network, the Redis host name is `redis`, not `localhost`.
 
-Check the connection values in `appsettings.json` and the environment variables in Docker Compose.
+### JWT authentication fails
 
-### 4. Authentication errors
+Verify that `Jwt:Key`, `Jwt:Issuer`, and `Jwt:Audience` match the backend configuration and that requests include:
 
-Make sure the JWT secret key and token are passed correctly in the `Authorization` header.
+```text
+Authorization: Bearer <access_token>
+```
+
+## Security
+
+- JWT authentication
+- Role-based authorization
+- BCrypt password hashing
+- FluentValidation request validation
+- CORS configuration
+- Server-side authorization checks
+- HTTPS and external secret management must be added before production deployment
+
+## Project Limitations
+
+- The backend is a monolith rather than a microservices architecture.
+- Docker Compose is development-oriented.
+- Development credentials must be replaced before production use.
+- Redis cache data and PostgreSQL data require appropriate persistence and backup strategies.
+- Database migrations should be managed explicitly in deployment pipelines.
 
 ## License
 
-There is no explicit license file in the repository. If the project is used publicly, it is recommended to add a `LICENSE` file and choose an appropriate license.
-
-## Conclusion
-
-`ECommerceShop` is a complete e-commerce project that includes both user-facing and admin-facing workflows. It combines a modern React frontend, an ASP.NET Core backend, PostgreSQL storage, and Redis-based caching, making it a strong base for further enhancement and adaptation to real business requirements.
-
-If you want, I can also prepare:
-
-- a more detailed API controller-by-controller guide;
-- an ERD/database diagram;
-- a role-and-permission matrix;
-- a shorter GitHub-ready version of the README;
-- a README in Russian as well.
+No license file is currently included. Add an appropriate `LICENSE` file before distributing or publishing the project.
