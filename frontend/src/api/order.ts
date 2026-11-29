@@ -5,8 +5,8 @@ import type {
   OrderStatus,
   OrderResponseWithOutItemsDto,
   OrderResponseWithItemsAndUser,
-  FilterRequest
 } from '../types/order'
+import type { FilterRequest } from '../types/filterRequest'
 
 
 export const orderApi = {

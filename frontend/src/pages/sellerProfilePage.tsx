@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { sellerProfileApi } from '../api/seller'
 import { orderApi } from '../api/order'
-import type { FilterRequest } from '../types/order'
+import type { FilterRequest } from '../types/filterRequest'
 import type {
   SellerProfileResponseDto,
   SellerProfileCreateDto,

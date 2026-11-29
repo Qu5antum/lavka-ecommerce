@@ -5,6 +5,7 @@ import type {
   PaymentStatus,
   PaymentStatisticsDto 
 } from '../types/payment'
+import type { FilterRequest } from '../types/filterRequest'
 
 
 export const paymentApi = {
@@ -23,11 +24,16 @@ export const paymentApi = {
     return response.data
   },
 
-  async getPaymentsAdmin(status?: PaymentStatus): Promise<PaymentResponseDto[]> {
-    const params: Record<string, any> = {}
-    if (status !== undefined) {
-      params.status = status
-    }
+  async getPaymentsAdmin(status?: PaymentStatus, filters?: FilterRequest): Promise<PaymentResponseDto[]> {
+    const rawParams: Record<string, unknown> = {
+      ...(filters ?? {}),
+      status,
+    };
+
+    const params = Object.fromEntries(
+      Object.entries(rawParams).filter(([, value]) => value !== undefined && value !== null && value !== '')
+    );
+    
     const response = await api.get<PaymentResponseDto[]>('/Payment/Payments', { params })
     return response.data
   },

@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { paymentApi } from '../api/payment'
 import { userApi } from '../api/user'
 import type { PaymentResponseDto, PaymentStatisticsDto, PaymentStatus } from '../types/payment'
 import { PaymentStatus as PStatus } from '../types/payment'
+import type { FilterRequest } from '../types/filterRequest'
 import type { UserResponseDto } from '../types/user'
 import { UserRole } from '../types/user'
 import Brand from '../components/Brand'
 import '../style/adminPaymentsPage.css'
+
+const PAGE_SIZE = 50
 
 export default function AdminPaymentsPage() {
   const navigate = useNavigate()
@@ -15,11 +18,43 @@ export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<PaymentResponseDto[]>([])
   const [statistics, setStatistics] = useState<PaymentStatisticsDto | null>(null)
   const [loading, setLoading] = useState(true)
+  const [paymentsLoading, setPaymentsLoading] = useState(false)
   const [error, setError] = useState('')
 
   const [selectedStatus, setSelectedStatus] = useState<string>('all')
-  const [fromDate, setFromDate] = useState<string>('')
-  const [toDate, setToDate] = useState<string>('')
+  const [fromDateInput, setFromDateInput] = useState<string>('')
+  const [toDateInput, setToDateInput] = useState<string>('')
+
+  const [filters, setFilters] = useState<FilterRequest>({
+    limit: PAGE_SIZE,
+    offset: 0,
+  })
+
+  const fetchPaymentsData = useCallback(
+    async (statusVal: string, activeFilters: FilterRequest) => {
+      try {
+        setPaymentsLoading(true)
+        setError('')
+
+        const statusNum = statusVal === 'all' ? undefined : (Number(statusVal) as PaymentStatus)
+
+        const [paymentsData, statsData] = await Promise.all([
+          paymentApi.getPaymentsAdmin(statusNum, activeFilters),
+          paymentApi.getPaymentsStatistics().catch(() => null),
+        ])
+
+        setPayments(paymentsData)
+        if (statsData) {
+          setStatistics(statsData)
+        }
+      } catch (err: any) {
+        setError(err.response?.data?.message || err.message || 'Failed to load payments data')
+      } finally {
+        setPaymentsLoading(false)
+      }
+    },
+    []
+  )
 
   useEffect(() => {
     async function initAdminPayments() {
@@ -36,10 +71,9 @@ export default function AdminPaymentsPage() {
           setLoading(false)
           return
         }
-
-        await fetchPaymentsData()
       } catch (err: any) {
         setError(err.response?.data?.message || err.message || 'Failed to initialize payments page')
+      } finally {
         setLoading(false)
       }
     }
@@ -47,51 +81,58 @@ export default function AdminPaymentsPage() {
     initAdminPayments()
   }, [])
 
-  async function fetchPaymentsData(statusFilter?: PaymentStatus, start?: string, end?: string) {
-    try {
-      setLoading(true)
-      setError('')
+  useEffect(() => {
+    if (!currentUser) return
+    const allowedRoles = UserRole.Admin | UserRole.Manager | UserRole.Moderator
+    if ((currentUser.roles & allowedRoles) === 0) return
 
-      let paymentsData: PaymentResponseDto[] = []
-
-      if (start && end) {
-        paymentsData = await paymentApi.getPaymentsFromDateToDateAdmin(start, end)
-        if (statusFilter !== undefined && !isNaN(statusFilter)) {
-          paymentsData = paymentsData.filter((p) => p.status === statusFilter)
-        }
-      } else {
-        paymentsData = await paymentApi.getPaymentsAdmin(statusFilter)
-      }
-
-      const statsData = await paymentApi.getPaymentsStatistics()
-
-      setPayments(paymentsData)
-      setStatistics(statsData)
-    } catch (err: any) {
-      setError(err.response?.data?.message || err.message || 'Failed to load payments data')
-    } finally {
-      setLoading(false)
-    }
-  }
+    fetchPaymentsData(selectedStatus, filters)
+  }, [currentUser, selectedStatus, filters, fetchPaymentsData])
 
   function handleStatusChange(e: React.ChangeEvent<HTMLSelectElement>) {
     const val = e.target.value
     setSelectedStatus(val)
-    const statusNum = val === 'all' ? undefined : (Number(val) as PaymentStatus)
-    fetchPaymentsData(statusNum, fromDate, toDate)
+    setFilters((prev) => ({
+      ...prev,
+      offset: 0,
+    }))
   }
 
-  function handleDateFilterSubmit(e: React.FormEvent) {
+  function handleApplyFilters(e: FormEvent) {
     e.preventDefault()
-    const statusNum = selectedStatus === 'all' ? undefined : (Number(selectedStatus) as PaymentStatus)
-    fetchPaymentsData(statusNum, fromDate, toDate)
+
+    setFilters({
+      fromDate: fromDateInput ? new Date(`${fromDateInput}T00:00:00`).toISOString() : undefined,
+      toDate: toDateInput ? new Date(`${toDateInput}T23:59:59.999`).toISOString() : undefined,
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
   }
 
   function handleResetFilters() {
     setSelectedStatus('all')
-    setFromDate('')
-    setToDate('')
-    fetchPaymentsData()
+    setFromDateInput('')
+    setToDateInput('')
+    setFilters({
+      limit: PAGE_SIZE,
+      offset: 0,
+    })
+  }
+
+  function handlePrevPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: Math.max(0, currentOffset - PAGE_SIZE),
+    }))
+  }
+
+  function handleNextPage() {
+    const currentOffset = filters.offset ?? 0
+    setFilters((prev) => ({
+      ...prev,
+      offset: currentOffset + PAGE_SIZE,
+    }))
   }
 
   function getStatusLabel(status: PaymentStatus): { label: string; className: string } {
@@ -109,7 +150,7 @@ export default function AdminPaymentsPage() {
     }
   }
 
-  if (loading && payments.length === 0 && !statistics) return <div className="loading">Loading payments dashboard...</div>
+  if (loading && !currentUser) return <div className="loading">Loading payments dashboard...</div>
 
   if (error && error.includes('Access Denied')) {
     return (
@@ -132,6 +173,11 @@ export default function AdminPaymentsPage() {
       </main>
     )
   }
+
+  const currentOffset = filters.offset ?? 0
+  const currentPage = Math.floor(currentOffset / PAGE_SIZE) + 1
+  const hasNextPage = payments.length === PAGE_SIZE
+  const isFilterActive = selectedStatus !== 'all' || !!fromDateInput || !!toDateInput
 
   return (
     <main className="admin-payments-page">
@@ -182,7 +228,7 @@ export default function AdminPaymentsPage() {
         )}
 
         <div className="filters-card">
-          <form onSubmit={handleDateFilterSubmit} className="filters-grid">
+          <form onSubmit={handleApplyFilters} className="filters-grid">
             <div className="filter-field">
               <label>Filter by Status</label>
               <select value={selectedStatus} onChange={handleStatusChange}>
@@ -198,8 +244,8 @@ export default function AdminPaymentsPage() {
               <label>From Date</label>
               <input 
                 type="date" 
-                value={fromDate}
-                onChange={(e) => setFromDate(e.target.value)}
+                value={fromDateInput}
+                onChange={(e) => setFromDateInput(e.target.value)}
               />
             </div>
 
@@ -207,16 +253,16 @@ export default function AdminPaymentsPage() {
               <label>To Date</label>
               <input 
                 type="date" 
-                value={toDate}
-                onChange={(e) => setToDate(e.target.value)}
+                value={toDateInput}
+                onChange={(e) => setToDateInput(e.target.value)}
               />
             </div>
 
             <div className="filter-actions">
               <button type="submit" className="button button--dark">
-                Apply Dates
+                Apply Filters
               </button>
-              {(fromDate || toDate || selectedStatus !== 'all') && (
+              {isFilterActive && (
                 <button type="button" className="button button--quiet" onClick={handleResetFilters}>
                   Reset
                 </button>
@@ -228,62 +274,86 @@ export default function AdminPaymentsPage() {
         <div className="payments-table-card">
           <h2>Payments History ({payments.length})</h2>
 
-          {payments.length === 0 ? (
+          {paymentsLoading ? (
+            <p className="loading">Loading payments...</p>
+          ) : payments.length === 0 ? (
             <p className="no-payments">No payments found.</p>
           ) : (
-            <div className="table-responsive">
-              <table className="admin-payments-table">
-                <thead>
-                  <tr>
-                    <th>Payment ID</th>
-                    <th>Order ID</th>
-                    <th>User ID</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Provider ID</th>
-                    <th>Created At</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {payments.map((payment) => {
-                    const statusInfo = getStatusLabel(payment.status)
-                    return (
-                      <tr 
-                        key={payment.id} 
-                        className="payment-row-clickable"
-                        onClick={() => navigate(`/admin/payments/${payment.id}`)}
-                      >
-                        <td className="payment-id-cell">{payment.id}</td>
-                        <td className="payment-order-cell">{payment.orderId}</td>
-                        <td className="payment-user-cell">{payment.userId}</td>
-                        <td className="payment-amount-cell">${payment.amount.toFixed(2)}</td>
-                        <td>
-                          <span className={`status-badge ${statusInfo.className}`}>
-                            {statusInfo.label}
-                          </span>
-                        </td>
-                        <td className="provider-id-cell">
-                          {payment.providerPaymentId ? payment.providerPaymentId : '—'}
-                        </td>
-                        <td className="payment-date-cell">
-                          {new Date(payment.createdAt).toLocaleString()}
-                        </td>
-                        <td>
-                          <Link 
-                            to={`/admin/payments/${payment.id}`} 
-                            className="button button--quiet"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            Details →
-                          </Link>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <>
+              <div className="table-responsive">
+                <table className="admin-payments-table">
+                  <thead>
+                    <tr>
+                      <th>Payment ID</th>
+                      <th>Order ID</th>
+                      <th>User ID</th>
+                      <th>Amount</th>
+                      <th>Status</th>
+                      <th>Provider ID</th>
+                      <th>Created At</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payments.map((payment) => {
+                      const statusInfo = getStatusLabel(payment.status)
+                      return (
+                        <tr 
+                          key={payment.id} 
+                          className="payment-row-clickable"
+                          onClick={() => navigate(`/admin/payments/${payment.id}`)}
+                        >
+                          <td className="payment-id-cell">{payment.id}</td>
+                          <td className="payment-order-cell">{payment.orderId}</td>
+                          <td className="payment-user-cell">{payment.userId}</td>
+                          <td className="payment-amount-cell">${payment.amount.toFixed(2)}</td>
+                          <td>
+                            <span className={`status-badge ${statusInfo.className}`}>
+                              {statusInfo.label}
+                            </span>
+                          </td>
+                          <td className="provider-id-cell">
+                            {payment.providerPaymentId ? payment.providerPaymentId : '—'}
+                          </td>
+                          <td className="payment-date-cell">
+                            {new Date(payment.createdAt).toLocaleString()}
+                          </td>
+                          <td>
+                            <Link 
+                              to={`/admin/payments/${payment.id}`} 
+                              className="button button--quiet"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              Details →
+                            </Link>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="payments-pagination">
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  disabled={currentOffset === 0 || paymentsLoading}
+                  onClick={handlePrevPage}
+                >
+                  ← Previous
+                </button>
+                <span>Page {currentPage}</span>
+                <button
+                  type="button"
+                  className="button button--quiet button--small"
+                  disabled={!hasNextPage || paymentsLoading}
+                  onClick={handleNextPage}
+                >
+                  Next →
+                </button>
+              </div>
+            </>
           )}
         </div>
       </div>

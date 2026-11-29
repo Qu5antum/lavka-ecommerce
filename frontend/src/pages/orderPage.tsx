@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { orderApi } from '../api/order'
-import type { FilterRequest } from '../types/order'
+import type { FilterRequest } from '../types/filterRequest'
 import { productApi } from '../api/product'
 import { OrderStatus, type OrderResponseDto } from '../types/order'
 import Brand from '../components/Brand'
